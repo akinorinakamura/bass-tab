@@ -35,8 +35,9 @@ def mocks(monkeypatch):
         out.write_bytes(b"x")
         return out
 
-    def fake_detect(_):
+    def fake_detect(_, max_size_bytes=None):
         calls["bpm"] += 1
+        calls["detect_max_size"] = max_size_bytes
         return calls["detected"]
 
     real_export = cli.to_text_tab
@@ -46,7 +47,11 @@ def mocks(monkeypatch):
         return real_export(*a, **kw)
 
     monkeypatch.setattr(separate, "separate_bass", fake_separate)
-    monkeypatch.setattr(cli, "transcribe", lambda p: [Note(start=0.0, duration=0.5, midi=33)])
+    def fake_transcribe(p, max_size_bytes=None):
+        calls["transcribe_max_size"] = max_size_bytes
+        return [Note(start=0.0, duration=0.5, midi=33)]
+
+    monkeypatch.setattr(cli, "transcribe", fake_transcribe)
     monkeypatch.setattr(cli, "detect_bpm", fake_detect)
     monkeypatch.setattr(cli, "to_text_tab", spy_export)
     return calls
@@ -58,6 +63,37 @@ def test_success_writes_tab_and_cleans_up(wav, tmp_path, tmp_root, mocks):
     assert "|" in out.read_text(encoding="utf-8")
     assert mocks["export_bpm"] == 100.0
     assert list(tmp_root.iterdir()) == []
+
+
+def test_size_limit_passed_to_bpm_and_stem_not_limited(wav, tmp_root, mocks):
+    assert cli.main([str(wav), "--max-size-mb", "500"]) == 0
+    assert mocks["detect_max_size"] == 500 * 1024 * 1024
+    # 分離ステムは入力より大きくなりうるので、入力の上限に縛られない
+    assert mocks["transcribe_max_size"] >= 500 * 1024 * 1024
+
+
+def test_oversized_stem_is_not_rejected(wav, tmp_path, tmp_root, monkeypatch):
+    """入力より大きいステムでも、実際の transcribe の検証でサイズ上限エラーにならない。"""
+    from bass_tab import transcribe as tr
+
+    def big_stem(wav_path, work_dir, max_size_bytes=0):
+        out = Path(work_dir) / "bass.wav"
+        with wave.open(str(out), "wb") as w:
+            w.setnchannels(2)
+            w.setsampwidth(2)
+            w.setframerate(44100)
+            w.writeframes(b"\x00\x00\x00\x00" * 44100)
+        return out
+
+    monkeypatch.setattr(separate, "separate_bass", big_stem)
+    monkeypatch.setattr(cli, "detect_bpm", lambda p, max_size_bytes=None: 100.0)
+    monkeypatch.setattr(
+        tr.importlib,
+        "import_module",
+        lambda name: type("M", (), {"predict": staticmethod(lambda p: (None, None, []))}),
+    )
+    # 入力(約1.6KB)より小さい上限では、ステム(約176KB)は上限超過になるはずだが通る
+    assert cli.main([str(wav), "--max-size-mb", "0.002", "-o", str(tmp_path / "o.txt")]) == 0
 
 
 def test_stdout_when_no_output(wav, tmp_root, mocks, capsys):
@@ -96,7 +132,7 @@ def test_separation_failure(wav, tmp_root, mocks, monkeypatch, capsys):
 
 
 def test_transcription_failure(wav, tmp_root, mocks, monkeypatch, capsys):
-    def boom(_):
+    def boom(*a, **kw):
         raise cli.TranscriptionError("壊れた")
 
     monkeypatch.setattr(cli, "transcribe", boom)
@@ -106,7 +142,7 @@ def test_transcription_failure(wav, tmp_root, mocks, monkeypatch, capsys):
 
 
 def test_unexpected_exception_in_stage(wav, tmp_root, mocks, monkeypatch, capsys):
-    def boom(_):
+    def boom(*a, **kw):
         raise RuntimeError("x")
 
     monkeypatch.setattr(cli, "transcribe", boom)
@@ -116,7 +152,7 @@ def test_unexpected_exception_in_stage(wav, tmp_root, mocks, monkeypatch, capsys
 
 
 def test_detect_bpm_exception_is_reported(wav, tmp_root, mocks, monkeypatch, capsys):
-    def boom(_):
+    def boom(*a, **kw):
         raise RuntimeError("x")
 
     monkeypatch.setattr(cli, "detect_bpm", boom)
@@ -157,7 +193,7 @@ def test_synthetic_wav_through_cli_with_mock_models(bass_wav, tmp_path, tmp_root
 
     notes = [Note(start=i * 0.5, duration=0.5, midi=m) for i, m in enumerate(OPEN_STRING_NOTES)]
     monkeypatch.setattr(separate, "separate_bass", fake_separate)
-    monkeypatch.setattr(cli, "transcribe", lambda p: notes)
+    monkeypatch.setattr(cli, "transcribe", lambda p, **kw: notes)
     out = tmp_path / "out.txt"
     assert cli.main([str(bass_wav), "-o", str(out), "--bpm", "120"]) == 0
     lines = out.read_text(encoding="utf-8").splitlines()

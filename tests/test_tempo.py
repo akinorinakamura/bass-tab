@@ -47,6 +47,15 @@ def test_out_of_range_falls_back(tmp_path, monkeypatch):
         assert detect_bpm(_wav(tmp_path)) == DEFAULT_BPM
 
 
+def test_max_size_bytes_is_honored(tmp_path, monkeypatch):
+    _fake_librosa(monkeypatch, 96.0)
+    wav = _wav(tmp_path)
+    size = wav.stat().st_size
+    assert detect_bpm(wav, max_size_bytes=size) == 96.0
+    with pytest.warns(UserWarning, match="上限"):
+        assert detect_bpm(wav, max_size_bytes=size - 1) == DEFAULT_BPM
+
+
 def test_missing_file_falls_back(tmp_path):
     with pytest.warns(UserWarning):
         assert detect_bpm(tmp_path / "none.wav") == DEFAULT_BPM
