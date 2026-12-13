@@ -97,3 +97,4 @@
 {"kind": "merge", "pr": 55, "title": "[agent] #53 【優先】ベースが鳴っていない区間に音を出さない（分離ステムの音量ゲート）", "run": "https://github.com/akinorinakamura/bass-tab/actions/runs/49095992623", "ts": "2026-12-13T10:04:32Z"}
 {"kind": "usage", "role": "developer", "cost": 0.45045719999999995, "tokens": 62929, "turns": 51, "ok": true, "limit_hit": false, "subtype": "success", "ref": "issue#56", "run": "https://github.com/akinorinakamura/bass-tab/actions/runs/49100445929", "ts": "2026-12-13T10:53:05Z"}
 {"kind": "usage", "role": "reviewer", "cost": 0.1081393, "tokens": 23717, "turns": 2, "ok": true, "limit_hit": false, "subtype": "success", "ref": "issue#56", "run": "https://github.com/akinorinakamura/bass-tab/actions/runs/49100445929", "ts": "2026-12-13T10:53:19Z"}
+{"kind": "merge", "pr": 57, "title": "[agent] #56 【最優先】音程検出を pYIN（単音の基音追跡）に切り替える：実曲で1オクターブ上にずれ、音がほとんど出ない", "run": "https://github.com/akinorinakamura/bass-tab/actions/runs/49100445929", "ts": "2026-12-13T10:53:33Z"}
