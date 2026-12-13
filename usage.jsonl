@@ -34,3 +34,4 @@
 {"kind": "refill", "mode": "audit", "created": 3, "run": "https://github.com/akinorinakamura/bass-tab/actions/runs/49083488441", "ts": "2026-12-13T07:46:51Z"}
 {"kind": "usage", "role": "developer", "cost": 0.10942110000000001, "tokens": 19961, "turns": 13, "ok": true, "limit_hit": false, "subtype": "success", "ref": "issue#20", "run": "https://github.com/akinorinakamura/bass-tab/actions/runs/49083591466", "ts": "2026-12-13T07:47:51Z"}
 {"kind": "usage", "role": "reviewer", "cost": 0.0706913, "tokens": 14922, "turns": 2, "ok": true, "limit_hit": false, "subtype": "success", "ref": "issue#20", "run": "https://github.com/akinorinakamura/bass-tab/actions/runs/49083591466", "ts": "2026-12-13T07:48:03Z"}
+{"kind": "merge", "pr": 23, "title": "[agent] #20 [指摘] 出力先が入力WAVや既存ファイルを上書きする", "run": "https://github.com/akinorinakamura/bass-tab/actions/runs/49083591466", "ts": "2026-12-13T07:48:16Z"}
