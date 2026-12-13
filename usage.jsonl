@@ -56,3 +56,4 @@
 {"kind": "merge", "pr": 29, "title": "[agent] #26 [提案] 検出ノートのベース音域フィルタと雑音除去", "run": "https://github.com/akinorinakamura/bass-tab/actions/runs/49084057498", "ts": "2026-12-13T07:59:13Z"}
 {"kind": "usage", "role": "developer", "cost": 0.1109481, "tokens": 20616, "turns": 4, "ok": true, "limit_hit": false, "subtype": "success", "ref": "issue#27", "run": "https://github.com/akinorinakamura/bass-tab/actions/runs/49084636610", "ts": "2026-12-13T08:00:18Z"}
 {"kind": "usage", "role": "reviewer", "cost": 0.058935100000000004, "tokens": 12779, "turns": 1, "ok": true, "limit_hit": false, "subtype": "success", "ref": "issue#27", "run": "https://github.com/akinorinakamura/bass-tab/actions/runs/49084636610", "ts": "2026-12-13T08:00:30Z"}
+{"kind": "merge", "pr": 30, "title": "[agent] #27 [提案] 合成音源でCLI全体を通すテストと検証用WAV", "run": "https://github.com/akinorinakamura/bass-tab/actions/runs/49084636610", "ts": "2026-12-13T08:00:44Z"}
