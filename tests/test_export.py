@@ -1,4 +1,12 @@
-from bass_tab.export import TabNote, to_text_tab
+from bass_tab.export import to_text_tab
+from bass_tab.fingering import assign_fingering
+from bass_tab.models import Assignment, Note
+
+
+def TabNote(start, pitch, string, fret):
+    """string は 0 = 最低弦（E）で書いた旧表記。4弦ベースなら 4 - string が弦番号。"""
+    return Assignment(Note(start, 0.1, pitch), 4 - string, fret)
+
 
 # bpm=120 → 16分音符 = 0.125秒、1小節(4/4) = 16列
 
@@ -44,7 +52,7 @@ def test_empty():
 
 
 def test_unassignable_note_in_annotation():
-    out = to_text_tab([TabNote(0.0, 20), TabNote(0.0, 28, 0, 0)])
+    out = to_text_tab([TabNote(0.0, 28, 0, 0)], unplayable=[Note(0.0, 0.1, 20)])
     assert "割当不可" in out and "MIDI 20" in out
     assert out.count("0") >= 1
     assert all("MIDI" not in l for l in rows(out))
@@ -55,3 +63,19 @@ def test_invalid_args():
 
     with pytest.raises(ValueError):
         to_text_tab([], bpm=0)
+
+
+def test_pipeline_open_strings_land_on_correct_rows():
+    # ノート列 → 割り当て → テキストTAB を通しで確認
+    res = assign_fingering([Note(0.0, 0.1, 28), Note(0.5, 0.1, 43)])  # E1 開放 / G2 開放
+    r = rows(to_text_tab(res.assignments, res.unplayable))
+    assert [l[0] for l in r] == ["G", "D", "A", "E"]
+    assert r[3].startswith("E|0")  # E1 は一番下の E 弦
+    assert "0" in r[0] and "0" not in r[1] and "0" not in r[2]  # G2 は一番上の G 弦
+    assert r[0].index("0") > r[3].index("0")  # G2 は後の時刻
+
+
+def test_pipeline_passes_unplayable():
+    res = assign_fingering([Note(0.0, 0.1, 20), Note(0.0, 0.1, 40)])
+    out = to_text_tab(res.assignments, res.unplayable)
+    assert "MIDI 20" in out

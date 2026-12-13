@@ -8,27 +8,12 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 
-# 低い弦から高い弦の順の開放弦 MIDI 番号（E1 A1 D2 G2）
-STANDARD_TUNING: tuple[int, ...] = (28, 33, 38, 43)
-DEFAULT_MAX_FRET = 24
+from bass_tab.models import DEFAULT_MAX_FRET, STANDARD_TUNING, Assignment, Note
+
 # 同時発音とみなす開始時刻の差（秒）
 CHORD_TOLERANCE = 0.02
 # 和音で押さえるフレット幅の上限（開放弦は除く）
 MAX_CHORD_SPAN = 4
-
-
-@dataclass(frozen=True)
-class Note:
-    start: float  # 開始時刻（秒）
-    duration: float  # 長さ（秒）
-    midi: int  # MIDI ノート番号
-
-
-@dataclass(frozen=True)
-class Assignment:
-    note: Note
-    string: int  # 1 = 最も高い弦
-    fret: int  # 0 = 開放弦
 
 
 @dataclass
