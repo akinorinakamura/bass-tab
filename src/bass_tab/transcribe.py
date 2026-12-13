@@ -5,6 +5,7 @@ import importlib
 import os
 import sys
 from collections.abc import Iterable
+from typing import NamedTuple
 
 from .audio_input import DEFAULT_MAX_SIZE_BYTES, validate_audio_path
 from .models import DEFAULT_MAX_FRET, STANDARD_TUNING, Note
@@ -16,12 +17,76 @@ DEFAULT_MIN_DURATION = 0.05  # 秒
 DEFAULT_MERGE_GAP = 0.03  # 秒。同じ音程でこれ以内の隙間なら1つにまとめる
 
 
+# Basic Pitch への引数（ベース向け）。調整しやすいよう定数にしている
+BASS_MIN_FREQUENCY = 30.0  # Hz
+BASS_MAX_FREQUENCY = 400.0  # Hz
+BASS_ONSET_THRESHOLD = 0.6  # Basic Pitch の既定は 0.5
+BASS_FRAME_THRESHOLD = 0.4  # Basic Pitch の既定は 0.3
+MIN_AMPLITUDE = 0.3  # これ未満の強さのノートは捨てる
+OCTAVE_AMPLITUDE_RATIO = 0.5  # 1オクターブ下の強さが上の音の何割以上なら、上を倍音とみなすか
+SAME_STRENGTH_STEP = 0.1  # 強さがこの刻みで同じなら「同程度」として低い音を優先する
+_EPS = 1e-9
+
+
+class RawNote(NamedTuple):
+    """Basic Pitch の note_events から取り出した、強さ付きのノート。"""
+
+    start: float
+    end: float
+    midi: int
+    amplitude: float
+
+
 class TranscriptionError(Exception):
     """音程検出に失敗した。"""
 
 
 class BasicPitchNotInstalledError(TranscriptionError):
     """Basic Pitch が未導入。"""
+
+
+def filter_by_amplitude(
+    notes: Iterable[RawNote], min_amplitude: float = MIN_AMPLITUDE
+) -> list[RawNote]:
+    """強さが ``min_amplitude`` 未満のノートを捨てる（純粋関数）。"""
+    return [n for n in notes if n.amplitude >= min_amplitude]
+
+
+def _overlaps(a: RawNote, b: RawNote) -> bool:
+    return a.start < b.end - _EPS and b.start < a.end - _EPS
+
+
+def to_monophonic(
+    notes: Iterable[RawNote],
+    octave_ratio: float = OCTAVE_AMPLITUDE_RATIO,
+) -> list[RawNote]:
+    """時間が重なるノートを1つに絞り、同時に鳴る音をなくす（純粋関数）。
+
+    1. 重なる音のうち、ちょうど1〜2オクターブ下の音があり、その強さが上の音の
+       ``octave_ratio`` 倍以上なら、上の音は倍音とみなして捨てる。
+    2. 残りを「強い順（同程度なら低い音）」に採用し、採用済みと重なるものは捨てる。
+    結果は start 昇順。
+    """
+    items = list(notes)
+    harmonic = set()
+    for i, hi in enumerate(items):
+        for lo in items:
+            if (
+                hi.midi - lo.midi in (12, 24)
+                and lo.amplitude >= hi.amplitude * octave_ratio
+                and _overlaps(hi, lo)
+            ):
+                harmonic.add(i)
+                break
+    candidates = [n for i, n in enumerate(items) if i not in harmonic]
+    candidates.sort(
+        key=lambda n: (-int(n.amplitude / SAME_STRENGTH_STEP + _EPS), n.midi, n.start)
+    )
+    chosen: list[RawNote] = []
+    for n in candidates:
+        if not any(_overlaps(n, c) for c in chosen):
+            chosen.append(n)
+    return sorted(chosen, key=lambda n: (n.start, n.midi))
 
 
 def filter_notes(
@@ -86,15 +151,20 @@ def transcribe(
             "Basic Pitch が見つかりません。`pip install bass-tab[ml]` でインストールしてください。"
         ) from None
     try:
-        _, _, note_events = inference.predict(str(src))
+        _, _, note_events = inference.predict(
+            str(src),
+            onset_threshold=BASS_ONSET_THRESHOLD,
+            frame_threshold=BASS_FRAME_THRESHOLD,
+            minimum_frequency=BASS_MIN_FREQUENCY,
+            maximum_frequency=BASS_MAX_FREQUENCY,
+        )
     except Exception as e:
         raise TranscriptionError(f"Basic Pitch が失敗しました: {e}") from e
 
     # note_events の各要素: (開始秒, 終了秒, MIDI番号, 強さ, ピッチベンド)
-    notes = [
-        Note(start=float(ev[0]), duration=float(ev[1]) - float(ev[0]), midi=int(ev[2]))
-        for ev in note_events
-    ]
+    raw = [RawNote(float(ev[0]), float(ev[1]), int(ev[2]), float(ev[3])) for ev in note_events]
+    mono = to_monophonic(filter_by_amplitude(raw))
+    notes = [Note(start=r.start, duration=r.end - r.start, midi=r.midi) for r in mono]
     cleaned = clean_notes(notes, tuning, max_fret, min_duration)
     print(f"ノイズ除去: {len(notes) - len(cleaned)} 個のノートを除外・結合しました", file=sys.stderr)
     return cleaned
