@@ -9,6 +9,7 @@ import argparse
 import os
 import sys
 
+import automerge
 import lib
 
 
@@ -25,6 +26,10 @@ def main() -> int:
     ap.add_argument("--need-queue", action="store_true")
     a = ap.parse_args()
     lib.ensure_basics()
+    if a.need_queue:
+        # マージとIssueの承認はトークンを使わないので、予算に関係なく毎回行う
+        automerge.sweep()
+        automerge.approve_owner_issues()
     ok, reasons, st = lib.guard(*[r for r in a.roles.split(",") if r])
     if ok and a.need_queue and lib.pr_limit_reached():
         ok = False
