@@ -141,8 +141,12 @@ def transcribe(
     max_fret: int = DEFAULT_MAX_FRET,
     min_duration: float = DEFAULT_MIN_DURATION,
     max_size_bytes: int = DEFAULT_MAX_SIZE_BYTES,
+    raw_out: list[RawNote] | None = None,
 ) -> list[Note]:
-    """ベースのWAVから Note 列を取り出す。Basic Pitch は呼び出し時に初めて import する。"""
+    """ベースのWAVから Note 列を取り出す。Basic Pitch は呼び出し時に初めて import する。
+
+    ``raw_out`` を渡すと、Basic Pitch の生の検出結果をそこへ追加する（デバッグ用）。
+    """
     src = validate_audio_path(bass_wav, max_size_bytes=max_size_bytes)
     try:
         inference = importlib.import_module("basic_pitch.inference")
@@ -163,6 +167,8 @@ def transcribe(
 
     # note_events の各要素: (開始秒, 終了秒, MIDI番号, 強さ, ピッチベンド)
     raw = [RawNote(float(ev[0]), float(ev[1]), int(ev[2]), float(ev[3])) for ev in note_events]
+    if raw_out is not None:
+        raw_out.extend(raw)
     mono = to_monophonic(filter_by_amplitude(raw))
     notes = [Note(start=r.start, duration=r.end - r.start, midi=r.midi) for r in mono]
     cleaned = clean_notes(notes, tuning, max_fret, min_duration)

@@ -220,6 +220,65 @@ def test_synthetic_wav_through_cli_with_mock_models(bass_wav, tmp_path, tmp_root
     assert list(tmp_root.iterdir()) == []
 
 
+from bass_tab.transcribe import RawNote
+
+
+@pytest.fixture
+def debug_mocks(monkeypatch):
+    def fake_separate(wav_path, work_dir, max_size_bytes=0):
+        out = Path(work_dir) / "bass.wav"
+        out.write_bytes(b"stem")
+        return out
+
+    def fake_transcribe(p, max_size_bytes=None, raw_out=None):
+        if raw_out is not None:
+            raw_out.append(RawNote(0.0, 0.5, 33, 0.8))
+            raw_out.append(RawNote(0.0, 0.5, 90, 0.2))
+        return [Note(start=0.0, duration=0.5, midi=33), Note(start=0.25, duration=0.5, midi=38)]
+
+    monkeypatch.setattr(separate, "separate_bass", fake_separate)
+    monkeypatch.setattr(cli, "transcribe", fake_transcribe)
+    monkeypatch.setattr(cli, "detect_tempo", lambda p, max_size_bytes=None: Tempo(100.0, 0.25))
+
+
+def test_debug_dir_saves_files(wav, tmp_path, tmp_root, debug_mocks):
+    d = tmp_path / "dbg"
+    assert cli.main([str(wav), "--debug-dir", str(d), "-o", str(tmp_path / "o.txt")]) == 0
+    assert (d / "bass.wav").read_bytes() == b"stem"
+    raw = (d / "notes_raw.csv").read_text(encoding="utf-8").splitlines()
+    assert raw[0] == "start,end,midi,name,amplitude"
+    assert len(raw) == 3 and "A1" in raw[1]
+    assert len((d / "notes_clean.csv").read_text(encoding="utf-8").splitlines()) == 3
+    summary = (d / "summary.txt").read_text(encoding="utf-8")
+    assert "BPM: 100" in summary
+    assert "生のノート数: 2" in summary
+    assert "整理後のノート数: 2" in summary
+    assert "同時に鳴っているノートの組の数: 1" in summary
+    assert "割り当てできなかったノート数: 0" in summary
+    assert list(tmp_root.iterdir()) == []
+
+
+def test_no_debug_dir_saves_nothing(wav, tmp_path, tmp_root, debug_mocks):
+    assert cli.main([str(wav), "-o", str(tmp_path / "o.txt")]) == 0
+    assert sorted(p.name for p in tmp_path.iterdir()) == ["o.txt", "song.wav", "tmproot"]
+
+
+def test_debug_dir_refuses_overwrite_without_force(wav, tmp_path, tmp_root, debug_mocks):
+    d = tmp_path / "dbg"
+    d.mkdir()
+    (d / "summary.txt").write_text("old")
+    assert cli.main([str(wav), "--debug-dir", str(d)]) == cli.EXIT_INVALID_INPUT
+    assert (d / "summary.txt").read_text() == "old"
+    assert cli.main([str(wav), "--debug-dir", str(d), "--force"]) == 0
+    assert (d / "summary.txt").read_text(encoding="utf-8") != "old"
+
+
+def test_debug_dir_must_not_be_a_file(wav, tmp_path, tmp_root, debug_mocks):
+    f = tmp_path / "file"
+    f.write_text("x")
+    assert cli.main([str(wav), "--debug-dir", str(f)]) == cli.EXIT_INVALID_INPUT
+
+
 @pytest.mark.slow
 def test_synthetic_wav_through_cli_with_real_models(bass_wav, tmp_path, capsys):
     """実際の Demucs・Basic Pitch を使う。正弦波なので結果は緩く確認する。"""
