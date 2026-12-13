@@ -20,6 +20,36 @@ def queue_has_work() -> bool:
     return any(not ({lb["name"] for lb in i["labels"]} & busy) for i in items)
 
 
+def cooldown_left_minutes() -> int:
+    hours = float((lib.CONFIG.get("refill") or {}).get("cooldown_hours_when_empty", 6))
+    entries, _ = lib.load_state()
+    last = [e for e in entries if e.get("kind") == "refill"]
+    if not last or last[-1].get("created", 1) > 0:
+        return 0
+    left = lib.parse_iso(last[-1]["ts"]) + lib.dt.timedelta(hours=hours) - lib.now()
+    return max(0, int(left.total_seconds() // 60) + 1)
+
+
+def wait_minutes(st: dict, reasons: list[str], work: bool, refill: bool) -> int:
+    """何もできない回のあと、次に起動するまで待つ分数。0 なら連鎖を止める（イベントか定期実行で再開）。"""
+    if work or refill:
+        return 60  # 作業できる状態なのに何も進まなかったとき用（通常は連鎖ですぐ次が起動する）
+    if lib.control_paused():
+        return 0  # 手動停止中。ラベルを外したときのイベントで再開する
+    if st.get("paused_until"):
+        return max(5, int((st["paused_until"] - lib.now()).total_seconds() // 60) + 1)
+    if any("週の予算" in r for r in reasons):
+        return 360
+    if any("5時間枠" in r for r in reasons):
+        return 60
+    if lib.pr_limit_reached():
+        return 360
+    left = cooldown_left_minutes()
+    if left:
+        return left
+    return 60 if (lib.CONFIG.get("refill") or {}).get("enabled") else 0
+
+
 def refill_cooling_down() -> bool:
     """前回の補充で1件も起票できなかったら、しばらく補充を休む（むだな消費を防ぐ）。"""
     hours = float((lib.CONFIG.get("refill") or {}).get("cooldown_hours_when_empty", 6))
@@ -55,10 +85,11 @@ def main() -> int:
         lib.log("実装待ちの承認済みIssueがありません" + ("。提案・監査で補充します" if refill else ""))
     lib.log(f"週 ${st['week']:.2f}/${st['week_limit']:.2f}　5時間 ${st['h5']:.2f}/${st['h5_limit']:.2f}"
             f"　→ ok={work} refill={refill}")
+    wait = wait_minutes(st, reasons, work, refill) if a.need_queue else 0
     out = os.environ.get("GITHUB_OUTPUT")
     if out:
         with open(out, "a", encoding="utf-8") as f:
-            f.write(f"ok={'true' if work else 'false'}\nrefill={'true' if refill else 'false'}\n")
+            f.write(f"ok={'true' if work else 'false'}\nrefill={'true' if refill else 'false'}\nwait={wait}\n")
     return 0
 
 

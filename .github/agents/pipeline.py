@@ -351,6 +351,7 @@ def develop() -> int:
     for _ in range(int(CFG.get("issues_per_run", 1))):
         if not develop_one(default):
             break
+        lib.mark_work("develop")
     return 0
 
 

@@ -297,6 +297,15 @@ def ensure_basics() -> int:
     return int(url.rstrip("/").split("/")[-1])
 
 
+# ---------------------------------------------------------------- 連鎖実行のための「作業した」印
+def mark_work(what: str = "") -> None:
+    """この実行で何か進んだことを記録する。ワークフローの最後に、次の実行をすぐ起動するかの判断に使う。"""
+    path = os.environ.get("AGENT_WORK_FILE")
+    if path:
+        with open(path, "a", encoding="utf-8") as f:
+            f.write(f"{what}\n")
+
+
 # ---------------------------------------------------------------- PR数の上限と自動承認
 BOT_LOGINS = {"github-actions[bot]", "github-actions", "app/github-actions"}
 
