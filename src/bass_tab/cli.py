@@ -16,7 +16,7 @@ from .export import to_text_tab
 from .fingering import assign_fingering
 from .separate import SeparationError, separated_bass
 from .tempo import DEFAULT_BPM, MAX_BPM, MIN_BPM, detect_tempo, is_valid_bpm
-from .transcribe import TranscriptionError, transcribe
+from .transcribe import DEFAULT_ENGINE, ENGINES, TranscriptionError, transcribe
 
 EXIT_UNEXPECTED = 1
 EXIT_INVALID_INPUT = 2
@@ -44,6 +44,12 @@ def main(argv: list[str] | None = None) -> int:
         type=float,
         default=DEFAULT_MAX_SIZE_BYTES / (1024 * 1024),
         help="入力ファイルのサイズ上限（MB、既定: %(default)s）",
+    )
+    parser.add_argument(
+        "--engine",
+        choices=ENGINES,
+        default=DEFAULT_ENGINE,
+        help="音程検出の方式（既定: %(default)s。単音の基音追跡。basic-pitch は従来の方式）",
     )
     parser.add_argument("--version", action="version", version=__version__)
     args = parser.parse_args(argv)
@@ -74,10 +80,12 @@ def main(argv: list[str] | None = None) -> int:
             try:
                 # 分離ステムは自前の出力（入力より大きくなりうる）なのでサイズ上限は掛けない
                 if debug_dir is None:
-                    notes = transcribe(bass_wav, max_size_bytes=sys.maxsize)
+                    notes = transcribe(bass_wav, max_size_bytes=sys.maxsize, engine=args.engine)
                 else:
                     save_bass_wav(debug_dir, bass_wav)  # 一時ディレクトリが消える前に退避
-                    notes = transcribe(bass_wav, max_size_bytes=sys.maxsize, raw_out=raw_notes)
+                    notes = transcribe(
+                        bass_wav, max_size_bytes=sys.maxsize, raw_out=raw_notes, engine=args.engine
+                    )
                 try:
                     rms, hop_seconds = measure_rms(bass_wav)
                     silent_regions = find_silent_regions(rms, hop_seconds)

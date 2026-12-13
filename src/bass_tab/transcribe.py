@@ -135,6 +135,10 @@ def clean_notes(
     return sorted(merged, key=lambda n: (n.start, n.midi))
 
 
+ENGINES = ("pyin", "basic-pitch")
+DEFAULT_ENGINE = "pyin"
+
+
 def transcribe(
     bass_wav: str | os.PathLike[str],
     tuning: tuple[int, ...] = STANDARD_TUNING,
@@ -142,12 +146,22 @@ def transcribe(
     min_duration: float = DEFAULT_MIN_DURATION,
     max_size_bytes: int = DEFAULT_MAX_SIZE_BYTES,
     raw_out: list[RawNote] | None = None,
+    engine: str = DEFAULT_ENGINE,
 ) -> list[Note]:
-    """ベースのWAVから Note 列を取り出す。Basic Pitch は呼び出し時に初めて import する。
+    """ベースのWAVから Note 列を取り出す。モデルは呼び出し時に初めて import する。
 
-    ``raw_out`` を渡すと、Basic Pitch の生の検出結果をそこへ追加する（デバッグ用）。
+    ``engine`` は ``"pyin"``（既定。単音の基音追跡）か ``"basic-pitch"``。
+    ``raw_out`` を渡すと、生の検出結果をそこへ追加する（デバッグ用）。
     """
+    if engine not in ENGINES:
+        raise ValueError(f"engine は {', '.join(ENGINES)} のどれかにしてください: {engine}")
     src = validate_audio_path(bass_wav, max_size_bytes=max_size_bytes)
+    if engine == "pyin":
+        from .pyin_pitch import transcribe_pyin
+
+        notes = transcribe_pyin(src, min_duration, raw_out)
+        # 同じ高さの連打を結合しないよう、clean_notes ではなく音域・長さだけを絞る
+        return filter_notes(notes, min(tuning), max(tuning) + max_fret, min_duration)
     try:
         inference = importlib.import_module("basic_pitch.inference")
     except ImportError:
