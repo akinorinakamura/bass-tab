@@ -30,6 +30,10 @@ def _make_wav(path):
     return path
 
 
+def _bp_transcribe(path):
+    return transcribe(path, engine="basic-pitch")
+
+
 def _fake_basic_pitch(monkeypatch, events):
     pkg = types.ModuleType("basic_pitch")
     mod = types.ModuleType("basic_pitch.inference")
@@ -70,7 +74,7 @@ def test_transcribe_sorted_notes(tmp_path, monkeypatch):
         (3.0, 3.5, 100, 0.5, None),  # 音域外
     ]
     _fake_basic_pitch(monkeypatch, events)
-    notes = transcribe(_make_wav(tmp_path / "bass.wav"))
+    notes = _bp_transcribe(_make_wav(tmp_path / "bass.wav"))
     assert notes == [Note(0.0, 0.5, 33), Note(1.0, 0.5, 40)]
     assert [n.start for n in notes] == sorted(n.start for n in notes)
 
@@ -78,14 +82,14 @@ def test_transcribe_sorted_notes(tmp_path, monkeypatch):
 def test_transcribe_not_installed(tmp_path, monkeypatch):
     monkeypatch.setitem(sys.modules, "basic_pitch.inference", None)
     with pytest.raises(BasicPitchNotInstalledError, match="pip install"):
-        transcribe(_make_wav(tmp_path / "bass.wav"))
+        _bp_transcribe(_make_wav(tmp_path / "bass.wav"))
 
 
 def test_transcribe_wraps_model_error(tmp_path, monkeypatch):
     _fake_basic_pitch(monkeypatch, [])
     sys.modules["basic_pitch.inference"].predict = lambda p, **kw: 1 / 0
     with pytest.raises(TranscriptionError):
-        transcribe(_make_wav(tmp_path / "bass.wav"))
+        _bp_transcribe(_make_wav(tmp_path / "bass.wav"))
 
 
 def test_clean_range_and_duration_boundaries():
@@ -122,13 +126,13 @@ def test_clean_sorts_and_handles_empty():
 
 def test_transcribe_reports_removed_count(tmp_path, monkeypatch, capsys):
     _fake_basic_pitch(monkeypatch, [(0.0, 0.5, 40, 0.8, None), (1.0, 1.5, 100, 0.8, None)])
-    transcribe(_make_wav(tmp_path / "bass.wav"))
+    _bp_transcribe(_make_wav(tmp_path / "bass.wav"))
     assert "1" in capsys.readouterr().err
 
 
 def test_transcribe_passes_bass_params_to_predict(tmp_path, monkeypatch):
     _fake_basic_pitch(monkeypatch, [])
-    transcribe(_make_wav(tmp_path / "bass.wav"))
+    _bp_transcribe(_make_wav(tmp_path / "bass.wav"))
     assert sys.modules["basic_pitch.inference"].calls == [
         {
             "onset_threshold": BASS_ONSET_THRESHOLD,
@@ -147,7 +151,7 @@ def test_transcribe_drops_weak_and_octave_events(tmp_path, monkeypatch):
         (1.0, 1.5, 43, 0.05, None),  # 弱い
     ]
     _fake_basic_pitch(monkeypatch, events)
-    assert transcribe(_make_wav(tmp_path / "bass.wav")) == [Note(0.0, 0.5, 40)]
+    assert _bp_transcribe(_make_wav(tmp_path / "bass.wav")) == [Note(0.0, 0.5, 40)]
 
 
 def test_amplitude_filter():

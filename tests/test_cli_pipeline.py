@@ -49,8 +49,9 @@ def mocks(monkeypatch):
         return real_export(*a, **kw)
 
     monkeypatch.setattr(separate, "separate_bass", fake_separate)
-    def fake_transcribe(p, max_size_bytes=None):
+    def fake_transcribe(p, max_size_bytes=None, engine=None):
         calls["transcribe_max_size"] = max_size_bytes
+        calls["engine"] = engine
         return [Note(start=0.0, duration=0.5, midi=33)]
 
     monkeypatch.setattr(cli, "transcribe", fake_transcribe)
@@ -95,7 +96,15 @@ def test_oversized_stem_is_not_rejected(wav, tmp_path, tmp_root, monkeypatch):
         lambda name: type("M", (), {"predict": staticmethod(lambda p, **kw: (None, None, []))}),
     )
     # 入力(約1.6KB)より小さい上限では、ステム(約176KB)は上限超過になるはずだが通る
-    assert cli.main([str(wav), "--max-size-mb", "0.002", "-o", str(tmp_path / "o.txt")]) == 0
+    args = [str(wav), "--max-size-mb", "0.002", "--engine", "basic-pitch", "-o", str(tmp_path / "o.txt")]
+    assert cli.main(args) == 0
+
+
+def test_engine_option_defaults_to_pyin_and_can_select_basic_pitch(wav, tmp_root, mocks):
+    assert cli.main([str(wav)]) == 0
+    assert mocks["engine"] == "pyin"
+    assert cli.main([str(wav), "--engine", "basic-pitch"]) == 0
+    assert mocks["engine"] == "basic-pitch"
 
 
 def test_stdout_when_no_output(wav, tmp_root, mocks, capsys):
@@ -230,7 +239,7 @@ def debug_mocks(monkeypatch):
         out.write_bytes(b"stem")
         return out
 
-    def fake_transcribe(p, max_size_bytes=None, raw_out=None):
+    def fake_transcribe(p, max_size_bytes=None, raw_out=None, engine=None):
         if raw_out is not None:
             raw_out.append(RawNote(0.0, 0.5, 33, 0.8))
             raw_out.append(RawNote(0.0, 0.5, 90, 0.2))

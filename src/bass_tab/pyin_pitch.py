@@ -1,0 +1,118 @@
+"""単音の基音追跡（librosa の pYIN）。ベースのWAVからノート列を作る。
+
+ベースは単音楽器なので、和音向けの Basic Pitch ではなく基本周波数を直接追う。
+基音が弱く倍音が強い分離ステムでも、1オクターブ上にずれにくい。
+"""
+from __future__ import annotations
+
+import importlib
+import math
+from collections.abc import Sequence
+
+from .models import Note
+from .transcribe import DEFAULT_MIN_DURATION, RawNote, TranscriptionError
+
+# 調整しやすいよう定数にしている
+SAMPLE_RATE = 22050  # 読み込み時にこの値へ揃える（pYIN を速くするため）
+FMIN_NOTE = "B0"  # 検出する最低音（5弦ベースの B0 まで）
+FMAX_NOTE = "G4"  # 検出する最高音
+PYIN_FRAME_LENGTH = 4096
+RMS_FRAME_LENGTH = 2048
+HOP_LENGTH = 256
+GATE_PERCENTILE = 95.0  # 「ベースが鳴っているときの音量」とみなす百分位
+GATE_RATIO = 0.1  # 基準音量のこの割合未満のフレームは「ベースなし」
+
+
+class LibrosaNotInstalledError(TranscriptionError):
+    """librosa が未導入。"""
+
+
+def gate_mask(rms: Sequence[float], ratio: float = GATE_RATIO, percentile: float = GATE_PERCENTILE) -> list[bool]:
+    """音量ゲート（純粋関数）。基準の ``ratio`` 倍以上なら True（ベースあり）。"""
+    if not len(rms):
+        return []
+    ordered = sorted(rms)
+    idx = min(len(ordered) - 1, max(0, round((len(ordered) - 1) * percentile / 100)))
+    threshold = ordered[idx] * ratio
+    if ordered[idx] <= 0:
+        return [False] * len(rms)  # 全体が無音
+    return [v >= threshold for v in rms]
+
+
+def segment_notes(
+    midis: Sequence[int | None],
+    onset_frames: Sequence[int],
+    hop_seconds: float,
+    min_duration: float = DEFAULT_MIN_DURATION,
+) -> tuple[list[Note], list[Note]]:
+    """フレームごとの MIDI 番号（None = 音なし）を音符に区切る（純粋関数）。
+
+    MIDI 番号が変わった所、またはオンセットのフレームで区切る。
+    ``(min_duration 以上の音符, 短い断片も含む全ての音符)`` を返す。
+    """
+    onsets = set(onset_frames)
+    segments: list[Note] = []
+    cur_midi: int | None = None
+    cur_start = 0
+    for i in range(len(midis) + 1):
+        m = midis[i] if i < len(midis) else None
+        if cur_midi is not None and (m != cur_midi or i in onsets):
+            segments.append(Note(cur_start * hop_seconds, (i - cur_start) * hop_seconds, cur_midi))
+            cur_midi = None
+        if cur_midi is None and m is not None:
+            cur_midi, cur_start = m, i
+    kept = [n for n in segments if n.duration >= min_duration - 1e-9]
+    return kept, segments
+
+
+def detect_notes(
+    y,
+    sr: int,
+    min_duration: float = DEFAULT_MIN_DURATION,
+) -> tuple[list[Note], list[Note]]:
+    """音声の配列から ``(音符, 短い断片を含む全ての音符)`` を取り出す。"""
+    librosa = importlib.import_module("librosa")
+    import numpy as np
+
+    f0, voiced, _ = librosa.pyin(
+        y,
+        fmin=librosa.note_to_hz(FMIN_NOTE),
+        fmax=librosa.note_to_hz(FMAX_NOTE),
+        sr=sr,
+        frame_length=PYIN_FRAME_LENGTH,
+        hop_length=HOP_LENGTH,
+    )
+    rms = librosa.feature.rms(y=y, frame_length=RMS_FRAME_LENGTH, hop_length=HOP_LENGTH)[0]
+    n = min(len(f0), len(rms))
+    gate = gate_mask([float(v) for v in rms[:n]])
+    midis: list[int | None] = []
+    for i in range(n):
+        hz = f0[i]
+        if voiced[i] and gate[i] and not math.isnan(hz) and hz > 0:
+            midis.append(int(round(float(librosa.hz_to_midi(hz)))))
+        else:
+            midis.append(None)
+    onset_frames = librosa.onset.onset_detect(y=y, sr=sr, hop_length=HOP_LENGTH, backtrack=True)
+    return segment_notes(midis, [int(f) for f in np.atleast_1d(onset_frames)], HOP_LENGTH / sr, min_duration)
+
+
+def transcribe_pyin(
+    wav_path,
+    min_duration: float = DEFAULT_MIN_DURATION,
+    raw_out: list[RawNote] | None = None,
+) -> list[Note]:
+    """WAV を pYIN で音符にする。``raw_out`` には短い断片を含む検出結果を追加する。"""
+    try:
+        librosa = importlib.import_module("librosa")
+    except ImportError:
+        raise LibrosaNotInstalledError(
+            "librosa が見つかりません。`pip install bass-tab[ml]` でインストールしてください。"
+        ) from None
+    try:
+        y, sr = librosa.load(str(wav_path), sr=SAMPLE_RATE, mono=True)
+        notes, everything = detect_notes(y, sr, min_duration)
+    except Exception as e:
+        raise TranscriptionError(f"pYIN が失敗しました: {e}") from e
+    if raw_out is not None:
+        raw_out.extend(RawNote(n.start, n.start + n.duration, n.midi, 1.0) for n in everything)
+    return notes
