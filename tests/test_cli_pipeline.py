@@ -123,3 +123,56 @@ def test_detect_bpm_exception_is_reported(wav, tmp_root, mocks, monkeypatch, cap
     assert cli.main([str(wav)]) != 0
     assert "エラー" in capsys.readouterr().err
     assert list(tmp_root.iterdir()) == []
+
+
+# --- 合成音源を使った全体テスト ---
+
+import shutil
+import wave
+
+from bass_tab.audio_input import validate_audio_path
+from fixtures.synth import make_bass_wav
+
+OPEN_STRING_NOTES = [28, 33, 38, 43]
+
+
+def test_make_bass_wav_format(tmp_path):
+    p = make_bass_wav(tmp_path / "a.wav", [28, 33, 38], bpm=60, sample_rate=8000)
+    with wave.open(str(p)) as w:
+        assert w.getframerate() == 8000
+        assert w.getsampwidth() == 2
+        assert w.getnchannels() == 1
+        assert w.getnframes() == 3 * 8000  # 60BPM = 1拍1秒
+
+
+def test_make_bass_wav_passes_validation(bass_wav):
+    assert validate_audio_path(str(bass_wav)) == bass_wav.resolve()
+
+
+def test_synthetic_wav_through_cli_with_mock_models(bass_wav, tmp_path, tmp_root, monkeypatch):
+    def fake_separate(wav_path, work_dir, max_size_bytes=0):
+        out = Path(work_dir) / "bass.wav"
+        shutil.copy(wav_path, out)
+        return out
+
+    notes = [Note(start=i * 0.5, duration=0.5, midi=m) for i, m in enumerate(OPEN_STRING_NOTES)]
+    monkeypatch.setattr(separate, "separate_bass", fake_separate)
+    monkeypatch.setattr(cli, "transcribe", lambda p: notes)
+    out = tmp_path / "out.txt"
+    assert cli.main([str(bass_wav), "-o", str(out), "--bpm", "120"]) == 0
+    lines = out.read_text(encoding="utf-8").splitlines()
+    # 各弦の開放弦（0フレット）が1つずつ並ぶ
+    for name in ("G", "D", "A", "E"):
+        rows = [l for l in lines if l.startswith(name + "|")]
+        assert len(rows) == 1
+        assert rows[0].count("0") == 1
+    assert list(tmp_root.iterdir()) == []
+
+
+@pytest.mark.slow
+def test_synthetic_wav_through_cli_with_real_models(bass_wav, tmp_path, capsys):
+    """実際の Demucs・Basic Pitch を使う。正弦波なので結果は緩く確認する。"""
+    out = tmp_path / "real.txt"
+    assert cli.main([str(bass_wav), "-o", str(out)]) == 0
+    text = out.read_text(encoding="utf-8")
+    assert any(c.isdigit() for c in text)
