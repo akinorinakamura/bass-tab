@@ -1,7 +1,6 @@
 """コマンドラインの入口。検証 → 分離 → 音程検出 → 割り当て → TAB出力 をつなぐ。"""
 import argparse
 import sys
-from pathlib import Path
 
 from . import __version__
 from .audio_input import (
@@ -27,6 +26,7 @@ def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(prog="bass-tab", description="WAV からベースのTAB譜を作る")
     parser.add_argument("input", nargs="?", help="入力のWAVファイル")
     parser.add_argument("--output", "-o", help="出力ファイルのパス（省略時は標準出力）")
+    parser.add_argument("--force", action="store_true", help="既存の出力ファイルを上書きする")
     parser.add_argument(
         "--bpm",
         type=float,
@@ -44,10 +44,11 @@ def main(argv: list[str] | None = None) -> int:
         parser.print_help()
         return 0
     max_size = int(args.max_size_mb * 1024 * 1024)
+    output_path = None
     try:
-        validate_audio_path(args.input, max_size_bytes=max_size)
+        input_path = validate_audio_path(args.input, max_size_bytes=max_size)
         if args.output:
-            validate_output_path(args.output)
+            output_path = validate_output_path(args.output, input_path=input_path, force=args.force)
     except InputValidationError as e:
         print(f"エラー: {e}", file=sys.stderr)
         return EXIT_INVALID_INPUT
@@ -89,9 +90,9 @@ def main(argv: list[str] | None = None) -> int:
         print(f"エラー: TAB譜の作成に失敗しました: {e}", file=sys.stderr)
         return EXIT_UNEXPECTED
 
-    if args.output:
+    if output_path is not None:
         try:
-            Path(args.output).write_text(tab, encoding="utf-8")
+            output_path.write_text(tab, encoding="utf-8")
         except OSError as e:
             print(f"エラー: 出力ファイルを書き込めません: {e}", file=sys.stderr)
             return EXIT_OUTPUT_FAILED
