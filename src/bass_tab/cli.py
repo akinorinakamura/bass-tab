@@ -3,6 +3,7 @@ import argparse
 import sys
 
 from . import __version__
+from .activity import drop_notes_in_silence, find_silent_regions, measure_rms
 from .audio_input import (
     DEFAULT_MAX_SIZE_BYTES,
     InputValidationError,
@@ -66,6 +67,7 @@ def main(argv: list[str] | None = None) -> int:
         return EXIT_INVALID_INPUT
 
     raw_notes: list = []
+    silent_regions: list = []
     try:
         # 一時ファイルは with を抜ける時（成功・失敗とも）に削除される
         with separated_bass(args.input, max_size_bytes=max_size) as bass_wav:
@@ -76,6 +78,15 @@ def main(argv: list[str] | None = None) -> int:
                 else:
                     save_bass_wav(debug_dir, bass_wav)  # 一時ディレクトリが消える前に退避
                     notes = transcribe(bass_wav, max_size_bytes=sys.maxsize, raw_out=raw_notes)
+                try:
+                    rms, hop_seconds = measure_rms(bass_wav)
+                    silent_regions = find_silent_regions(rms, hop_seconds)
+                    notes = drop_notes_in_silence(notes, silent_regions)
+                except Exception as e:  # 音量を測れなくても、ゲート無しで続行する
+                    print(
+                        f"警告: ベースの音量を測定できず、無音区間の除去を省略しました: {e}",
+                        file=sys.stderr,
+                    )
             except OSError as e:
                 if debug_dir is None:
                     raise
@@ -124,6 +135,7 @@ def main(argv: list[str] | None = None) -> int:
                 bpm=bpm,
                 offset=offset,
                 unplayable_count=len(result.unplayable),
+                silent_regions=silent_regions,
             )
         except OSError as e:
             print(f"エラー: デバッグ用ファイルを書き込めません: {e}", file=sys.stderr)
