@@ -2,11 +2,16 @@
 
 量子化の方針（後の .gp 出力でも同じ方針を使うこと）:
 - 1列 = 16分音符。1拍（4分音符）= 4列
-- 音の開始時刻（秒）を BPM から 16分音符単位に四捨五入して列に対応させる
+- 音の開始時刻（秒）を、最初のビート時刻（offset）を起点に BPM から 16分音符単位に四捨五入して
+  列に対応させる。ビート列（beat_times）があるときは、ビート間を線形に補間して位置を求める
+  （BPM の誤差や揺れで、曲が進むほどずれるのを防ぐ）
 - 音の長さは TAB には表現しない（開始位置のみ）
 """
 
 from __future__ import annotations
+
+import bisect
+import math
 
 from bass_tab.models import STANDARD_STRING_NAMES, Assignment, Note
 
@@ -24,6 +29,17 @@ def _validate(bpm: float, beats_per_bar: int, beat_unit: int, max_width: int) ->
         raise ValueError("max_width は正の整数にしてください")
 
 
+def _beat_position(t: float, beats: list[float], bpm: float) -> float:
+    """時刻 t（秒）を、最初のビートを 0 とする拍位置（4分音符単位）に変換する。"""
+    if t >= beats[-1] or len(beats) == 1:
+        last_interval = (beats[-1] - beats[-2]) if len(beats) > 1 else 60.0 / bpm
+        return (len(beats) - 1) + (t - beats[-1]) / last_interval
+    if t < beats[0]:
+        return (t - beats[0]) * bpm / 60.0
+    i = bisect.bisect_right(beats, t) - 1
+    return i + (t - beats[i]) / (beats[i + 1] - beats[i])
+
+
 def to_text_tab(
     assignments: list[Assignment],
     unplayable: list[Note] | None = None,
@@ -32,13 +48,22 @@ def to_text_tab(
     beat_unit: int = 4,
     max_width: int = 80,
     string_names: list[str] | None = None,
+    offset: float = 0.0,
+    beat_times: list[float] | None = None,
 ) -> str:
     """割り当て結果を ASCII TAB（高い弦から順）に変換する。
 
     ``assignments`` / ``unplayable`` は ``assign_fingering`` の結果をそのまま渡せる。
     ``string_names`` は高い弦から順（string=1 が先頭）。
+    ``offset`` は最初のビート時刻（秒）。``beat_times`` は検出したビート時刻（秒、昇順）で、
+    あれば ``offset`` の代わりにこれを基準に量子化する。
     """
     _validate(bpm, beats_per_bar, beat_unit, max_width)
+    if not math.isfinite(offset) or offset < 0:
+        offset = 0.0
+    beats = list(beat_times or [])
+    if any(not math.isfinite(b) for b in beats) or any(b <= a for a, b in zip(beats, beats[1:])):
+        beats = []
     names = string_names or STRING_NAMES
     step_sec = 60.0 / bpm / STEPS_PER_QUARTER
     steps_per_bar = beats_per_bar * 16 // beat_unit
@@ -49,7 +74,18 @@ def to_text_tab(
         if not 1 <= a.string <= len(names) or a.fret < 0:
             skipped.append(a.note)
         else:
-            placed.append((max(0, round(a.note.start / step_sec)), a))
+            if beats:
+                pos = _beat_position(a.note.start, beats, bpm) * STEPS_PER_QUARTER
+            else:
+                pos = (a.note.start - offset) / step_sec
+            placed.append((round(pos), a))
+
+    # 最初のビートより前の音（負の位置）は、潰さずに小節単位で全体をずらして先頭に小節を足す
+    # （小節内の拍位置を保つため、ずらす量は小節の整数倍にする）
+    min_step = min((s for s, _ in placed), default=0)
+    if min_step < 0:
+        shift = -(min_step // steps_per_bar) * steps_per_bar
+        placed = [(s + shift, a) for s, a in placed]
 
     total_steps = max((s for s, _ in placed), default=0) + 1
     n_bars = (total_steps + steps_per_bar - 1) // steps_per_bar

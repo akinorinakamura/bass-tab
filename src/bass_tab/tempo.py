@@ -2,8 +2,10 @@
 from __future__ import annotations
 
 import importlib
+import math
 import os
 import warnings
+from dataclasses import dataclass
 
 from .audio_input import DEFAULT_MAX_SIZE_BYTES, validate_audio_path
 
@@ -16,25 +18,49 @@ def is_valid_bpm(bpm: float) -> bool:
     return MIN_BPM <= bpm <= MAX_BPM  # NaN は False になる
 
 
-def detect_bpm(
-    wav_path: str | os.PathLike[str], max_size_bytes: int = DEFAULT_MAX_SIZE_BYTES
-) -> float:
-    """WAV のBPMを推定する。失敗・範囲外のときは警告を出して DEFAULT_BPM を返す。
+@dataclass(frozen=True)
+class Tempo:
+    bpm: float
+    offset: float = 0.0  # 最初のビートの時刻（秒）。検出失敗時は 0
+    beats: tuple[float, ...] = ()  # 検出したビート時刻（秒）。検出失敗時は空
 
+
+def detect_tempo(
+    wav_path: str | os.PathLike[str], max_size_bytes: int = DEFAULT_MAX_SIZE_BYTES
+) -> Tempo:
+    """WAV のBPMと最初のビート時刻・ビート列を推定する。
+
+    BPM の失敗・範囲外のときは警告を出して DEFAULT_BPM（オフセット0）を返す。
+    ビート位置だけ取れなかったときは、BPM はそのままでオフセット0・ビート列なしにする。
     librosa は呼び出し時に初めて import する。
     """
     try:
         src = validate_audio_path(wav_path, max_size_bytes=max_size_bytes)
         librosa = importlib.import_module("librosa")
         y, sr = librosa.load(str(src), sr=None, mono=True)
-        tempo, _ = librosa.beat.beat_track(y=y, sr=sr)
+        tempo, beat_frames = librosa.beat.beat_track(y=y, sr=sr)
         bpm = float(tempo[0] if hasattr(tempo, "__len__") else tempo)
     except Exception as e:
         warnings.warn(f"BPMを検出できませんでした（{e}）。{DEFAULT_BPM:g} を使います", stacklevel=2)
-        return DEFAULT_BPM
+        return Tempo(DEFAULT_BPM)
     if not is_valid_bpm(bpm):
         warnings.warn(
             f"検出したBPM（{bpm:g}）が範囲外です。{DEFAULT_BPM:g} を使います", stacklevel=2
         )
-        return DEFAULT_BPM
-    return bpm
+        return Tempo(DEFAULT_BPM)
+    try:
+        times = [float(t) for t in librosa.frames_to_time(beat_frames, sr=sr)]
+        if not times or any(not math.isfinite(t) or t < 0 for t in times):
+            raise ValueError("ビートがありません")
+        if any(b <= a for a, b in zip(times, times[1:])):
+            raise ValueError("ビート時刻が増加していません")
+    except Exception:
+        return Tempo(bpm)
+    return Tempo(bpm, times[0], tuple(times))
+
+
+def detect_bpm(
+    wav_path: str | os.PathLike[str], max_size_bytes: int = DEFAULT_MAX_SIZE_BYTES
+) -> float:
+    """WAV のBPMだけを返す（``detect_tempo`` の簡易版）。"""
+    return detect_tempo(wav_path, max_size_bytes=max_size_bytes).bpm

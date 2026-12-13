@@ -79,3 +79,69 @@ def test_pipeline_passes_unplayable():
     res = assign_fingering([Note(0.0, 0.1, 20), Note(0.0, 0.1, 40)])
     out = to_text_tab(res.assignments, res.unplayable)
     assert "MIDI 20" in out
+
+
+# --- オフセット・ビート列に沿った量子化 ---
+
+
+def _first_cols(text, n=1):
+    """最低弦(E)行で、音のある列(0始まり)を返す。1列=cell文字。"""
+    row = rows(text)[3].split("|", 1)[1].replace("|", "")
+    return [i for i, ch in enumerate(row) if ch != "-"]
+
+
+def test_leading_silence_offset_puts_first_note_on_bar_start():
+    # 1.0秒の無音のあとに最初の音。offset=1.0 なら小節頭（列0）に入る
+    notes = [TabNote(1.0, 28, 0, 0), TabNote(1.5, 28, 0, 0)]
+    cols_no_offset = _first_cols(to_text_tab(notes, bpm=120))
+    cols = _first_cols(to_text_tab(notes, bpm=120, offset=1.0))
+    assert cols_no_offset[0] != 0
+    assert cols[0] == 0
+    assert cols[1] == 4 * 2  # 0.5秒 = 2拍 = 8列（cell=2文字なので列番号は文字位置）
+
+
+def test_offset_invalid_falls_back_to_zero():
+    notes = [TabNote(0.5, 28, 0, 0)]
+    base = to_text_tab(notes, bpm=120)
+    assert to_text_tab(notes, bpm=120, offset=float("nan")) == base
+    assert to_text_tab(notes, bpm=120, offset=-1.0) == base
+
+
+def test_bpm_error_does_not_drift_with_beat_times():
+    # 実際のテンポは 120BPM より3%遅い。ビート列があれば300拍後でも同じ列に入る
+    true_beat = 0.5 / 0.97
+    beats = [1.0 + i * true_beat for i in range(300)]
+    notes = [TabNote(beats[i], 28, 0, 0) for i in (0, 4, 100, 200, 296)]
+    # 固定グリッドだと後ろの音は大きくずれる
+    fixed_steps = [round((n.note.start - 1.0) / 0.125) for n in notes]
+    assert fixed_steps[-1] != 296 * 4
+    text = to_text_tab(notes, bpm=120, beat_times=beats, max_width=100000)
+    row = rows(text)[3].split("|", 1)[1]
+    flat = row.replace("|", "")
+    cols = [i // 2 for i, ch in enumerate(flat) if ch != "-"]
+    assert cols == [0, 16, 400, 800, 1184]
+
+
+def test_beats_are_ignored_when_not_increasing():
+    notes = [TabNote(0.5, 28, 0, 0)]
+    assert to_text_tab(notes, bpm=120, beat_times=[1.0, 0.5]) == to_text_tab(notes, bpm=120)
+
+
+def _fret_cols(text, row=3):
+    flat = "".join(rows(text)[row].split("|", 1)[1].split("|"))
+    return [i // 2 for i, ch in enumerate(flat) if ch != "-"]
+
+
+def test_notes_before_first_beat_are_not_collapsed():
+    # offset より前の音が列0に潰れて消えないこと（先頭に小節が足され、拍位置は保たれる）
+    notes = [TabNote(1.0 + i * 0.25, 28, 0, i) for i in range(4)]
+    notes.append(TabNote(2.0, 28, 0, 5))
+    text = to_text_tab(notes, bpm=120, offset=2.0, max_width=100000)
+    assert _fret_cols(text) == [8, 10, 12, 14, 16]
+
+
+def test_notes_before_first_beat_with_beat_times():
+    beats = [2.0 + i * 0.5 for i in range(8)]
+    notes = [TabNote(1.0, 28, 0, 1), TabNote(1.5, 28, 0, 2), TabNote(2.0, 28, 0, 3)]
+    text = to_text_tab(notes, bpm=120, beat_times=beats, max_width=100000)
+    assert _fret_cols(text) == [8, 12, 16]

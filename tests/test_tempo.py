@@ -59,3 +59,24 @@ def test_max_size_bytes_is_honored(tmp_path, monkeypatch):
 def test_missing_file_falls_back(tmp_path):
     with pytest.warns(UserWarning):
         assert detect_bpm(tmp_path / "none.wav") == DEFAULT_BPM
+
+
+def test_detect_tempo_returns_first_beat_offset(tmp_path, monkeypatch):
+    from bass_tab.tempo import detect_tempo
+
+    _fake_librosa(monkeypatch, 96.0)
+    sys.modules["librosa"].frames_to_time = lambda frames, sr=None: [1.0, 1.6, 2.2]
+    t = detect_tempo(_wav(tmp_path))
+    assert t.bpm == 96.0
+    assert t.offset == 1.0
+    assert t.beats == (1.0, 1.6, 2.2)
+
+
+def test_detect_tempo_offset_falls_back_to_zero(tmp_path, monkeypatch):
+    from bass_tab.tempo import detect_tempo
+
+    _fake_librosa(monkeypatch, 96.0)  # frames_to_time が無い → 例外 → オフセット0
+    t = detect_tempo(_wav(tmp_path))
+    assert (t.bpm, t.offset, t.beats) == (96.0, 0.0, ())
+    sys.modules["librosa"].frames_to_time = lambda frames, sr=None: []
+    assert detect_tempo(_wav(tmp_path)).offset == 0.0
