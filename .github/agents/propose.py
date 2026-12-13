@@ -115,6 +115,8 @@ def main() -> int:
         lib.log(f"{first} で起票できなかったので {second} を試します")
         created = run_mode(second)
     lib.append_state({"kind": "refill", "mode": first, "created": created, "run": lib.run_url()})
+    if created:
+        lib.mark_work(f"refill {created}")
     return 0
 
 

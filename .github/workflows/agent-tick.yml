@@ -1,0 +1,37 @@
+# 待機タイマー：指定の分数だけ待ってから agent-develop を起動し直す。
+# GitHub の定期実行（cron）は新しいリポジトリだと遅れたり動かなかったりするため、その代わりに使う。
+# 待っている間もランナーの時間を使うが、public リポジトリの標準ランナーは無料。
+name: agent-tick
+
+on:
+  workflow_dispatch:
+    inputs:
+      minutes:
+        description: 待つ分数（最大350）
+        default: "60"
+
+permissions:
+  actions: write
+
+concurrency:
+  group: agent-tick
+  cancel-in-progress: true   # 新しいタイマーが来たら古いタイマーは捨てる
+
+jobs:
+  tick:
+    runs-on: ubuntu-latest
+    timeout-minutes: 360
+    steps:
+      - name: Wait
+        env:
+          MINUTES: ${{ inputs.minutes }}
+        run: |
+          m=$(( ${MINUTES:-60} ))
+          if [ "$m" -lt 1 ]; then m=1; fi
+          if [ "$m" -gt 350 ]; then m=350; fi
+          echo "${m}分待ちます"
+          sleep $(( m * 60 ))
+      - name: Start agent-develop
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh workflow run agent-develop.yml --repo "$GITHUB_REPOSITORY" --ref "$GITHUB_REF_NAME"

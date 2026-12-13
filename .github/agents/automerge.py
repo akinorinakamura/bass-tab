@@ -88,6 +88,7 @@ def try_merge(number: int, wait_for_mergeable: bool = False) -> str:
     if issue:
         _close_issue(issue, number)
     lib.append_state({"kind": "merge", "pr": number, "title": pr["title"], "run": lib.run_url()})
+    lib.mark_work(f"merge #{number}")
     return "merged"
 
 
@@ -153,5 +154,6 @@ def approve_owner_issues() -> int:
             continue
         lib.gh("issue", "edit", str(it["number"]), "--add-label", "approved", check=False)
         lib.log(f"あなたが立てたIssue #{it['number']} を実装対象にしました")
+        lib.mark_work(f"approve #{it['number']}")
         count += 1
     return count
