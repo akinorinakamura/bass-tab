@@ -99,3 +99,4 @@
 {"kind": "usage", "role": "reviewer", "cost": 0.1081393, "tokens": 23717, "turns": 2, "ok": true, "limit_hit": false, "subtype": "success", "ref": "issue#56", "run": "https://github.com/akinorinakamura/bass-tab/actions/runs/49100445929", "ts": "2026-12-13T10:53:19Z"}
 {"kind": "merge", "pr": 57, "title": "[agent] #56 【最優先】音程検出を pYIN（単音の基音追跡）に切り替える：実曲で1オクターブ上にずれ、音がほとんど出ない", "run": "https://github.com/akinorinakamura/bass-tab/actions/runs/49100445929", "ts": "2026-12-13T10:53:33Z"}
 {"kind": "usage", "role": "auditor", "cost": 0.16422059999999997, "tokens": 31937, "turns": 10, "ok": true, "limit_hit": false, "subtype": "success", "ref": "audit", "run": "https://github.com/akinorinakamura/bass-tab/actions/runs/49120072913", "ts": "2026-12-13T14:14:27Z"}
+{"kind": "refill", "mode": "propose", "created": 1, "run": "https://github.com/akinorinakamura/bass-tab/actions/runs/49120072913", "ts": "2026-12-13T14:14:30Z"}
