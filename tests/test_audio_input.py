@@ -118,5 +118,6 @@ def test_cli_size_limit_option(tmp_path, capsys):
 
 def test_cli_valid_input_passes_validation(tmp_path, capsys):
     p = make_wav(tmp_path / "a.wav")
-    assert main([str(p), "--output", str(tmp_path / "o.txt")]) == 1
-    assert "未実装" in capsys.readouterr().err
+    # 検証は通り、次の段階（音源分離）に進む（CIにはDemucsが無いので分離で失敗する）
+    assert main([str(p), "--output", str(tmp_path / "o.txt")]) != 2
+    assert "未実装" not in capsys.readouterr().err

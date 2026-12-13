@@ -1,0 +1,52 @@
+import sys
+import types
+import wave
+
+import pytest
+
+from bass_tab.tempo import DEFAULT_BPM, detect_bpm
+
+
+def _wav(tmp_path):
+    p = tmp_path / "a.wav"
+    with wave.open(str(p), "wb") as w:
+        w.setnchannels(1)
+        w.setsampwidth(2)
+        w.setframerate(8000)
+        w.writeframes(b"\x00\x00" * 100)
+    return p
+
+
+def _fake_librosa(monkeypatch, tempo_value=None, error=None):
+    def beat_track(y, sr):
+        if error:
+            raise error
+        return tempo_value, []
+
+    mod = types.SimpleNamespace(
+        load=lambda p, sr=None, mono=True: ([0.0], 8000),
+        beat=types.SimpleNamespace(beat_track=beat_track),
+    )
+    monkeypatch.setitem(sys.modules, "librosa", mod)
+
+
+def test_detects(tmp_path, monkeypatch):
+    _fake_librosa(monkeypatch, 96.0)
+    assert detect_bpm(_wav(tmp_path)) == 96.0
+
+
+def test_failure_falls_back(tmp_path, monkeypatch):
+    _fake_librosa(monkeypatch, error=RuntimeError("x"))
+    with pytest.warns(UserWarning):
+        assert detect_bpm(_wav(tmp_path)) == DEFAULT_BPM
+
+
+def test_out_of_range_falls_back(tmp_path, monkeypatch):
+    _fake_librosa(monkeypatch, 0.0)
+    with pytest.warns(UserWarning):
+        assert detect_bpm(_wav(tmp_path)) == DEFAULT_BPM
+
+
+def test_missing_file_falls_back(tmp_path):
+    with pytest.warns(UserWarning):
+        assert detect_bpm(tmp_path / "none.wav") == DEFAULT_BPM
