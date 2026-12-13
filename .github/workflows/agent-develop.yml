@@ -1,0 +1,73 @@
+# A（開発）+ B（レビュー）のパイプライン
+# - 2時間おき：承認済みIssueを拾って実装 → テスト → レビュー → PR
+# - Issueに approved を付けた直後：すぐ着手
+# - PRに agent:revise を付けた直後：PRのコメントに従って修正
+name: agent-develop
+
+on:
+  schedule:
+    - cron: "15 */2 * * *"
+  workflow_dispatch:
+  issues:
+    types: [labeled]
+  pull_request:
+    types: [labeled]
+
+permissions:
+  contents: write
+  issues: write
+  pull-requests: write
+
+concurrency:
+  group: claude-agents
+  cancel-in-progress: false
+
+jobs:
+  develop:
+    if: >-
+      github.event_name == 'schedule' ||
+      github.event_name == 'workflow_dispatch' ||
+      (github.event_name == 'issues' && github.event.label.name == 'approved') ||
+      (github.event_name == 'pull_request' && github.event.label.name == 'agent:revise' &&
+       github.event.pull_request.head.repo.full_name == github.repository)
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          # AGENT_PAT があればそれで push / PR作成する（CIが自動で走るようになる）
+          token: ${{ secrets.AGENT_PAT || github.token }}
+
+      # 重いセットアップの前に、予算とキューを数秒で確認（何もしない回の実行時間を節約）
+      - name: Pre-check
+        id: guard
+        env:
+          GH_TOKEN: ${{ secrets.AGENT_PAT || github.token }}
+          STATE_TOKEN: ${{ github.token }}
+          EVENT_NAME: ${{ github.event_name }}
+        run: |
+          if [ "$EVENT_NAME" = "pull_request" ]; then
+            python3 .github/agents/guard.py --roles developer,reviewer
+          else
+            python3 .github/agents/guard.py --roles developer,reviewer --need-queue
+          fi
+
+      - uses: ./.github/actions/agent-setup
+        if: steps.guard.outputs.ok == 'true'
+
+      - name: Run pipeline
+        if: steps.guard.outputs.ok == 'true'
+        env:
+          CLAUDE_CODE_OAUTH_TOKEN: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
+          GH_TOKEN: ${{ secrets.AGENT_PAT || github.token }}
+          STATE_TOKEN: ${{ github.token }}
+          EVENT_NAME: ${{ github.event_name }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+          SENDER: ${{ github.event.sender.login }}
+        run: |
+          if [ "$EVENT_NAME" = "pull_request" ]; then
+            python .github/agents/pipeline.py --revise "$PR_NUMBER" --sender "$SENDER"
+          else
+            python .github/agents/pipeline.py
+          fi

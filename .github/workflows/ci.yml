@@ -1,0 +1,26 @@
+# 通常のCI（LLMは使わない）。config.json の test_command を実行する。
+# エージェントのPRで自動実行させるには、AGENT_PAT の設定が必要（README参照）。
+name: ci
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: bash .github/agents/install_deps.sh
+      - run: python .github/agents/run_tests.py

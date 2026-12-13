@@ -1,0 +1,55 @@
+# C（新機能提案）と B（コードベース監査）：Issueを起票するだけ。実装は人間の承認後。
+name: agent-propose
+
+on:
+  schedule:
+    - cron: "30 1 * * 1,4"   # 月・木 10:30 JST：C 提案
+    - cron: "30 1 * * 3,6"   # 水・土 10:30 JST：B 監査
+  workflow_dispatch:
+    inputs:
+      mode:
+        description: propose（C：提案）か audit（B：監査）
+        type: choice
+        options: [propose, audit]
+        default: propose
+
+permissions:
+  contents: write
+  issues: write
+
+concurrency:
+  group: claude-agents
+  cancel-in-progress: false
+
+jobs:
+  propose:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Pre-check
+        id: guard
+        env:
+          GH_TOKEN: ${{ github.token }}
+          STATE_TOKEN: ${{ github.token }}
+        run: python3 .github/agents/guard.py --roles proposer
+
+      - uses: ./.github/actions/agent-setup
+        if: steps.guard.outputs.ok == 'true'
+        with:
+          install-project-deps: "false"
+
+      - name: Run
+        if: steps.guard.outputs.ok == 'true'
+        env:
+          CLAUDE_CODE_OAUTH_TOKEN: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
+          GH_TOKEN: ${{ github.token }}
+          STATE_TOKEN: ${{ github.token }}
+          SCHEDULE: ${{ github.event.schedule }}
+          INPUT_MODE: ${{ inputs.mode }}
+        run: |
+          MODE="${INPUT_MODE:-propose}"
+          if [ "$SCHEDULE" = "30 1 * * 3,6" ]; then MODE=audit; fi
+          if [ "$SCHEDULE" = "30 1 * * 1,4" ]; then MODE=propose; fi
+          python .github/agents/propose.py --mode "$MODE"

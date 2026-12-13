@@ -1,0 +1,24 @@
+name: agent-setup
+description: エージェント実行用の環境（Node / Python / プロジェクト依存 / Claude Code CLI）を用意する
+inputs:
+  install-project-deps:
+    description: プロジェクトの依存関係をインストールするか（テストを実行するなら true）
+    default: "true"
+runs:
+  using: composite
+  steps:
+    - uses: actions/setup-node@v4
+      with:
+        node-version: "20"
+    - uses: actions/setup-python@v5
+      with:
+        python-version: "3.12"
+    - name: Install project dependencies
+      if: inputs.install-project-deps == 'true'
+      shell: bash
+      run: bash .github/agents/install_deps.sh
+    - name: Install Claude Code CLI
+      shell: bash
+      run: |
+        npm install -g @anthropic-ai/claude-code
+        claude --version

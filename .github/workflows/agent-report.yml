@@ -1,0 +1,39 @@
+# D（使用量の監視）：LLMは使わないのでトークンを消費しない。
+# - 3時間おき：操作パネルIssueを更新
+# - 毎朝 8:45 JST：デイリーレポートをコメント（スマホに通知）
+name: agent-report
+
+on:
+  schedule:
+    - cron: "45 */3 * * *"
+    - cron: "45 23 * * *"
+  workflow_dispatch:
+    inputs:
+      daily:
+        description: デイリーレポートも投稿する
+        type: boolean
+        default: false
+
+permissions:
+  contents: write
+  issues: write
+  pull-requests: read
+
+jobs:
+  report:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - name: Update control panel
+        env:
+          GH_TOKEN: ${{ github.token }}
+          STATE_TOKEN: ${{ github.token }}
+          SCHEDULE: ${{ github.event.schedule }}
+          INPUT_DAILY: ${{ inputs.daily }}
+        run: |
+          if [ "$SCHEDULE" = "45 23 * * *" ] || [ "$INPUT_DAILY" = "true" ]; then
+            python3 .github/agents/report.py --daily
+          else
+            python3 .github/agents/report.py
+          fi

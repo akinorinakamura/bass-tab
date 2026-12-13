@@ -1,0 +1,41 @@
+{
+  "_readme": "金額はすべて claude CLI が報告する『API換算コスト(USD)』。Proの実際の枠とは単位が違うので、README の『キャリブレーション』で weekly_usd / window_5h_usd を調整する。",
+
+  "budget": {
+    "weekly_usd": 40.0,
+    "window_5h_usd": 8.0,
+    "target_ratio": 0.9,
+    "pause_minutes_on_limit": 60
+  },
+
+  "roles": {
+    "developer": { "agent": "developer", "model": "sonnet", "max_turns": 40, "default_cost_usd": 1.5, "timeout_min": 45 },
+    "reviewer":  { "agent": "reviewer",  "model": "sonnet", "max_turns": 15, "default_cost_usd": 0.4, "timeout_min": 20 },
+    "proposer":  { "agent": "proposer",  "model": "sonnet", "max_turns": 20, "default_cost_usd": 0.6, "timeout_min": 20 },
+    "auditor":   { "agent": "reviewer",  "model": "sonnet", "max_turns": 25, "default_cost_usd": 0.8, "timeout_min": 25 }
+  },
+
+  "pipeline": {
+    "issues_per_run": 2,
+    "max_review_rounds": 2,
+    "test_command": "python -m pytest -q -m \"not slow\"",
+    "test_timeout_min": 15,
+    "review_diff_max_chars": 60000,
+    "allowed_bash_prefixes": [
+      "pytest", "python -m pytest", "ruff",
+      "npm test", "npm run test", "npm run lint", "npm run build",
+      "git diff", "git status", "git log"
+    ],
+    "protected_paths": [".github/", ".claude/", "CLAUDE.md"],
+    "junk_paths": ["__pycache__/", ".pytest_cache/", "node_modules/", ".venv/", ".ruff_cache/"]
+  },
+
+  "proposals": {
+    "per_run": 3,
+    "max_open": 8
+  },
+
+  "approvers": [],
+  "skip_peak_hours": false,
+  "state_branch": "agent-state"
+}
