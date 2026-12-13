@@ -8,6 +8,7 @@ from bass_tab.models import Note
 from bass_tab.transcribe import (
     BasicPitchNotInstalledError,
     TranscriptionError,
+    clean_notes,
     filter_notes,
     transcribe,
 )
@@ -73,3 +74,41 @@ def test_transcribe_wraps_model_error(tmp_path, monkeypatch):
     sys.modules["basic_pitch.inference"].predict = lambda p: 1 / 0
     with pytest.raises(TranscriptionError):
         transcribe(_make_wav(tmp_path / "bass.wav"))
+
+
+def test_clean_range_and_duration_boundaries():
+    notes = [Note(0, 0.5, 27), Note(1, 0.5, 28), Note(2, 0.5, 67), Note(3, 0.5, 68),
+             Note(4, 0.049, 40), Note(5, 0.05, 40)]
+    assert [n.midi for n in clean_notes(notes)] == [28, 67, 40]
+
+
+def test_clean_merges_close_same_pitch():
+    notes = [Note(0, 0.5, 40), Note(0.53, 0.5, 40), Note(1.2, 0.5, 40), Note(0.2, 0.5, 45)]
+    out = clean_notes(notes)
+    assert [(n.start, n.midi) for n in out] == [(0, 40), (0.2, 45), (1.2, 40)]
+    assert out[0].duration == pytest.approx(1.03)
+
+
+def test_clean_does_not_merge_far_or_different_pitch():
+    assert len(clean_notes([Note(0, 0.5, 40), Note(0.54, 0.5, 40)])) == 2
+    assert len(clean_notes([Note(0, 0.5, 40), Note(0.5, 0.5, 41)])) == 2
+
+
+def test_clean_tuning_and_max_fret_change_range():
+    five = (23, 28, 33, 38, 43)  # 5弦ベース
+    notes = [Note(0, 0.5, 23), Note(1, 0.5, 27)]
+    assert [n.midi for n in clean_notes(notes)] == []
+    assert [n.midi for n in clean_notes(notes, tuning=five)] == [23, 27]
+    assert clean_notes([Note(0, 0.5, 67)], max_fret=20) == []
+
+
+def test_clean_sorts_and_handles_empty():
+    assert clean_notes([]) == []
+    out = clean_notes([Note(2, 0.5, 40), Note(0, 0.5, 45)])
+    assert [n.start for n in out] == [0, 2]
+
+
+def test_transcribe_reports_removed_count(tmp_path, monkeypatch, capsys):
+    _fake_basic_pitch(monkeypatch, [(0.0, 0.5, 40, 0.8, None), (1.0, 1.5, 100, 0.8, None)])
+    transcribe(_make_wav(tmp_path / "bass.wav"))
+    assert "1" in capsys.readouterr().err

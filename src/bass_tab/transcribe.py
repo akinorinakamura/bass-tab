@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import importlib
 import os
+import sys
 from collections.abc import Iterable
 
 from .audio_input import DEFAULT_MAX_SIZE_BYTES, validate_audio_path
@@ -12,6 +13,7 @@ from .models import DEFAULT_MAX_FRET, STANDARD_TUNING, Note
 DEFAULT_MIN_MIDI = STANDARD_TUNING[0]  # E1 = 28
 DEFAULT_MAX_MIDI = STANDARD_TUNING[-1] + DEFAULT_MAX_FRET  # G2 の24フレット = 67
 DEFAULT_MIN_DURATION = 0.05  # 秒
+DEFAULT_MERGE_GAP = 0.03  # 秒。同じ音程でこれ以内の隙間なら1つにまとめる
 
 
 class TranscriptionError(Exception):
@@ -36,10 +38,42 @@ def filter_notes(
     return sorted(kept, key=lambda n: (n.start, n.midi))
 
 
+def clean_notes(
+    notes: Iterable[Note],
+    tuning: tuple[int, ...] = STANDARD_TUNING,
+    max_fret: int = DEFAULT_MAX_FRET,
+    min_duration: float = DEFAULT_MIN_DURATION,
+    merge_gap: float = DEFAULT_MERGE_GAP,
+) -> list[Note]:
+    """ベースで弾ける音域のノートだけを残し、短い雑音を除き、重複を結合する（純粋関数）。
+
+    音域は ``min(tuning)`` 〜 ``max(tuning) + max_fret``。同じ音程で隙間が
+    ``merge_gap`` 以内のノートは1つにまとめ、長さは最初の開始から最後の終了まで。
+    結果は start 昇順（同時刻は音程順）。
+    """
+    tuning = tuple(tuning)
+    if not tuning:
+        raise ValueError("tuning が空です")
+    kept = filter_notes(notes, min(tuning), max(tuning) + max_fret, min_duration)
+    merged: list[Note] = []
+    last_by_midi: dict[int, int] = {}  # 音程 -> merged 内の添字
+    for n in kept:
+        i = last_by_midi.get(n.midi)
+        if i is not None:
+            prev = merged[i]
+            if n.start - (prev.start + prev.duration) <= merge_gap + 1e-9:  # 浮動小数点誤差の許容
+                end = max(prev.start + prev.duration, n.start + n.duration)
+                merged[i] = Note(prev.start, end - prev.start, prev.midi)
+                continue
+        last_by_midi[n.midi] = len(merged)
+        merged.append(n)
+    return sorted(merged, key=lambda n: (n.start, n.midi))
+
+
 def transcribe(
     bass_wav: str | os.PathLike[str],
-    min_midi: int = DEFAULT_MIN_MIDI,
-    max_midi: int = DEFAULT_MAX_MIDI,
+    tuning: tuple[int, ...] = STANDARD_TUNING,
+    max_fret: int = DEFAULT_MAX_FRET,
     min_duration: float = DEFAULT_MIN_DURATION,
     max_size_bytes: int = DEFAULT_MAX_SIZE_BYTES,
 ) -> list[Note]:
@@ -61,4 +95,6 @@ def transcribe(
         Note(start=float(ev[0]), duration=float(ev[1]) - float(ev[0]), midi=int(ev[2]))
         for ev in note_events
     ]
-    return filter_notes(notes, min_midi, max_midi, min_duration)
+    cleaned = clean_notes(notes, tuning, max_fret, min_duration)
+    print(f"ノイズ除去: {len(notes) - len(cleaned)} 個のノートを除外・結合しました", file=sys.stderr)
+    return cleaned
