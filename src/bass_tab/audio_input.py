@@ -2,15 +2,40 @@
 from __future__ import annotations
 
 import os
-import wave
+import struct
 from pathlib import Path
 
 # サイズ上限の既定値（バイト）。200MB
 DEFAULT_MAX_SIZE_BYTES = 200 * 1024 * 1024
 
 
+# 受け付ける fmt チャンクの形式コード: PCM / IEEE float / WAVE_FORMAT_EXTENSIBLE
+_ACCEPTED_FORMAT_CODES = {1, 3, 0xFFFE}
+# fmt チャンクを探すために先頭から読む最大バイト数
+_HEADER_SCAN_BYTES = 64 * 1024
+
+
 class InputValidationError(ValueError):
     """入力の検証に失敗したときの例外。メッセージはユーザーに見せる日本語。"""
+
+
+def _has_valid_wav_header(f) -> bool:
+    """RIFF/WAVE のマジックと、fmt チャンクの形式コードを確認する。"""
+    head = f.read(12)
+    if len(head) < 12 or head[:4] != b"RIFF" or head[8:12] != b"WAVE":
+        return False
+    data = f.read(_HEADER_SCAN_BYTES)
+    pos = 0
+    while pos + 8 <= len(data):
+        chunk_id = data[pos : pos + 4]
+        (chunk_size,) = struct.unpack("<I", data[pos + 4 : pos + 8])
+        if chunk_id == b"fmt ":
+            if chunk_size < 16 or pos + 10 > len(data):
+                return False
+            (code,) = struct.unpack("<H", data[pos + 8 : pos + 10])
+            return code in _ACCEPTED_FORMAT_CODES
+        pos += 8 + chunk_size + (chunk_size & 1)
+    return False
 
 
 def _reject_parent_refs(path: Path, label: str) -> None:
@@ -46,12 +71,12 @@ def validate_audio_path(path: str | os.PathLike[str], max_size_bytes: int = DEFA
             f"ファイルサイズが上限を超えています: {size} バイト（上限 {max_size_bytes} バイト）"
         )
     try:
-        with wave.open(str(resolved), "rb") as w:
-            w.getparams()
-    except (wave.Error, EOFError):
-        raise InputValidationError(f"WAVファイルとして読めません（中身がWAVではありません）: {raw}") from None
+        with open(resolved, "rb") as f:
+            ok = _has_valid_wav_header(f)
     except OSError as e:
         raise InputValidationError(f"入力ファイルを読めません: {raw} ({e})") from None
+    if not ok:
+        raise InputValidationError(f"WAVファイルとして読めません（中身がWAVではありません）: {raw}")
     return resolved
 
 
