@@ -12,3 +12,4 @@
 {"kind": "merge", "pr": 8, "title": "[agent] #4 [提案] CLIの入力検証とエラー処理", "run": "https://github.com/akinorinakamura/bass-tab/actions/runs/49061213115", "ts": "2026-12-13T03:23:29Z"}
 {"kind": "usage", "role": "developer", "cost": 0.20883600000000002, "tokens": 34465, "turns": 19, "ok": true, "limit_hit": false, "subtype": "success", "ref": "issue#9", "run": "https://github.com/akinorinakamura/bass-tab/actions/runs/49061213115", "ts": "2026-12-13T03:24:38Z"}
 {"kind": "usage", "role": "reviewer", "cost": 0.0863695, "tokens": 18669, "turns": 2, "ok": true, "limit_hit": false, "subtype": "success", "ref": "issue#9", "run": "https://github.com/akinorinakamura/bass-tab/actions/runs/49061213115", "ts": "2026-12-13T03:24:50Z"}
+{"kind": "merge", "pr": 11, "title": "[agent] #9 弦番号とノートの型を統一して、fingering → export をつなぐ", "run": "https://github.com/akinorinakamura/bass-tab/actions/runs/49061213115", "ts": "2026-12-13T03:25:00Z"}
