@@ -27,3 +27,4 @@
 {"kind": "merge", "pr": 18, "title": "[agent] #15 [提案] 音程検出ラッパー（transcribe.py）", "run": "https://github.com/akinorinakamura/bass-tab/actions/runs/49083207789", "ts": "2026-12-13T07:44:01Z"}
 {"kind": "usage", "role": "developer", "cost": 0.27927359999999996, "tokens": 41249, "turns": 14, "ok": true, "limit_hit": false, "subtype": "success", "ref": "issue#16", "run": "https://github.com/akinorinakamura/bass-tab/actions/runs/49083207789", "ts": "2026-12-13T07:45:12Z"}
 {"kind": "usage", "role": "reviewer", "cost": 0.1009712, "tokens": 20860, "turns": 5, "ok": true, "limit_hit": false, "subtype": "success", "ref": "issue#16", "run": "https://github.com/akinorinakamura/bass-tab/actions/runs/49083207789", "ts": "2026-12-13T07:45:26Z"}
+{"kind": "merge", "pr": 19, "title": "[agent] #16 [提案] BPM検出とCLIの全工程接続", "run": "https://github.com/akinorinakamura/bass-tab/actions/runs/49083207789", "ts": "2026-12-13T07:45:38Z"}
