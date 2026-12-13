@@ -12,7 +12,7 @@ from .audio_input import (
 from .export import to_text_tab
 from .fingering import assign_fingering
 from .separate import SeparationError, separated_bass
-from .tempo import DEFAULT_BPM, MAX_BPM, MIN_BPM, detect_bpm, is_valid_bpm
+from .tempo import DEFAULT_BPM, MAX_BPM, MIN_BPM, detect_tempo, is_valid_bpm
 from .transcribe import TranscriptionError, transcribe
 
 EXIT_UNEXPECTED = 1
@@ -30,7 +30,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument(
         "--bpm",
         type=float,
-        help=f"BPMを手動で指定（{MIN_BPM:g}〜{MAX_BPM:g}）。省略時は自動検出",
+        help=f"BPMを手動で指定（{MIN_BPM:g}〜{MAX_BPM:g}）。省略時は自動検出。倍・半分に検出されたときはこれで直す",
     )
     parser.add_argument(
         "--max-size-mb",
@@ -77,16 +77,21 @@ def main(argv: list[str] | None = None) -> int:
 
     try:
         bpm = args.bpm
+        offset = 0.0
+        beats: list[float] = []
         if bpm is None:
-            bpm = detect_bpm(args.input, max_size_bytes=max_size)
+            tempo = detect_tempo(args.input, max_size_bytes=max_size)
+            bpm, offset, beats = tempo.bpm, tempo.offset, list(tempo.beats)
             if not is_valid_bpm(bpm):
                 print(
                     f"警告: BPMを正しく検出できませんでした。{DEFAULT_BPM:g} で続行します",
                     file=sys.stderr,
                 )
-                bpm = DEFAULT_BPM
+                bpm, offset, beats = DEFAULT_BPM, 0.0, []
         result = assign_fingering(notes)
-        tab = to_text_tab(result.assignments, result.unplayable, bpm=bpm)
+        tab = to_text_tab(
+            result.assignments, result.unplayable, bpm=bpm, offset=offset, beat_times=beats
+        )
     except Exception as e:
         print(f"エラー: TAB譜の作成に失敗しました: {e}", file=sys.stderr)
         return EXIT_UNEXPECTED

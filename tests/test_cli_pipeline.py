@@ -5,6 +5,7 @@ import pytest
 
 from bass_tab import cli, separate
 from bass_tab.models import Note
+from bass_tab.tempo import Tempo
 
 
 @pytest.fixture
@@ -38,12 +39,13 @@ def mocks(monkeypatch):
     def fake_detect(_, max_size_bytes=None):
         calls["bpm"] += 1
         calls["detect_max_size"] = max_size_bytes
-        return calls["detected"]
+        return Tempo(calls["detected"], calls.get("offset", 0.0))
 
     real_export = cli.to_text_tab
 
     def spy_export(*a, **kw):
         calls["export_bpm"] = kw.get("bpm")
+        calls["export_offset"] = kw.get("offset")
         return real_export(*a, **kw)
 
     monkeypatch.setattr(separate, "separate_bass", fake_separate)
@@ -52,7 +54,7 @@ def mocks(monkeypatch):
         return [Note(start=0.0, duration=0.5, midi=33)]
 
     monkeypatch.setattr(cli, "transcribe", fake_transcribe)
-    monkeypatch.setattr(cli, "detect_bpm", fake_detect)
+    monkeypatch.setattr(cli, "detect_tempo", fake_detect)
     monkeypatch.setattr(cli, "to_text_tab", spy_export)
     return calls
 
@@ -86,7 +88,7 @@ def test_oversized_stem_is_not_rejected(wav, tmp_path, tmp_root, monkeypatch):
         return out
 
     monkeypatch.setattr(separate, "separate_bass", big_stem)
-    monkeypatch.setattr(cli, "detect_bpm", lambda p, max_size_bytes=None: 100.0)
+    monkeypatch.setattr(cli, "detect_tempo", lambda p, max_size_bytes=None: Tempo(100.0))
     monkeypatch.setattr(
         tr.importlib,
         "import_module",
@@ -119,6 +121,19 @@ def test_bad_detected_bpm_falls_back(wav, tmp_path, tmp_root, mocks, capsys, bad
     assert cli.main([str(wav), "-o", str(tmp_path / "o.txt")]) == 0
     assert "警告" in capsys.readouterr().err
     assert mocks["export_bpm"] == cli.DEFAULT_BPM
+
+
+def test_detected_offset_is_passed_to_export(wav, tmp_path, tmp_root, mocks):
+    mocks["offset"] = 0.7
+    assert cli.main([str(wav), "-o", str(tmp_path / "o.txt")]) == 0
+    assert mocks["export_offset"] == 0.7
+
+
+def test_manual_bpm_skips_detection(wav, tmp_path, tmp_root, mocks):
+    assert cli.main([str(wav), "--bpm", "90", "-o", str(tmp_path / "o.txt")]) == 0
+    assert mocks["bpm"] == 0
+    assert mocks["export_bpm"] == 90.0
+    assert mocks["export_offset"] == 0.0
 
 
 def test_separation_failure(wav, tmp_root, mocks, monkeypatch, capsys):
@@ -155,7 +170,7 @@ def test_detect_bpm_exception_is_reported(wav, tmp_root, mocks, monkeypatch, cap
     def boom(*a, **kw):
         raise RuntimeError("x")
 
-    monkeypatch.setattr(cli, "detect_bpm", boom)
+    monkeypatch.setattr(cli, "detect_tempo", boom)
     assert cli.main([str(wav)]) != 0
     assert "エラー" in capsys.readouterr().err
     assert list(tmp_root.iterdir()) == []
