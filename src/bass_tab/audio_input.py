@@ -55,8 +55,16 @@ def validate_audio_path(path: str | os.PathLike[str], max_size_bytes: int = DEFA
     return resolved
 
 
-def validate_output_path(path: str | os.PathLike[str]) -> Path:
-    """出力先を検証し、絶対パスを返す。親ディレクトリが存在し、出力先がディレクトリでないこと。"""
+def validate_output_path(
+    path: str | os.PathLike[str],
+    input_path: str | os.PathLike[str] | None = None,
+    force: bool = False,
+) -> Path:
+    """出力先を検証し、絶対パスを返す。
+
+    親ディレクトリが存在し、出力先がディレクトリ・シンボリックリンク・入力ファイルでないこと。
+    既存ファイルは force=True のときだけ上書きを許す。
+    """
     raw = Path(path)
     _reject_parent_refs(raw, "出力パス")
     if not raw.name:
@@ -66,6 +74,17 @@ def validate_output_path(path: str | os.PathLike[str]) -> Path:
     if not parent.is_dir():
         raise InputValidationError(f"出力先の親ディレクトリが存在しません: {parent}")
     target = parent / full.name
+    if target.is_symlink():
+        raise InputValidationError(f"出力先がシンボリックリンクです: {raw}")
     if target.is_dir():
         raise InputValidationError(f"出力先がディレクトリです: {raw}")
+    if input_path is not None:
+        try:
+            same = target.resolve() == Path(input_path).resolve()
+        except (OSError, RuntimeError):
+            same = False
+        if same:
+            raise InputValidationError(f"出力先が入力ファイルと同じです: {raw}")
+    if target.exists() and not force:
+        raise InputValidationError(f"出力先に既にファイルがあります（上書きするには --force）: {raw}")
     return target

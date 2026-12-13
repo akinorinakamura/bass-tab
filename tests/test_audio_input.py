@@ -93,6 +93,55 @@ def test_output_ok(tmp_path):
     assert validate_output_path(tmp_path / "out.txt") == tmp_path.resolve() / "out.txt"
 
 
+def test_output_same_as_input_rejected(tmp_path):
+    wav = make_wav(tmp_path / "a.wav")
+    with pytest.raises(InputValidationError, match="入力ファイルと同じ"):
+        validate_output_path(wav, input_path=wav, force=True)
+
+
+def test_output_existing_rejected_without_force(tmp_path):
+    out = tmp_path / "out.txt"
+    out.write_text("old")
+    with pytest.raises(InputValidationError, match="--force"):
+        validate_output_path(out)
+    assert validate_output_path(out, force=True) == out.resolve()
+
+
+def test_output_symlink_rejected(tmp_path):
+    real = tmp_path / "real.txt"
+    real.write_text("x")
+    link = tmp_path / "link.txt"
+    link.symlink_to(real)
+    with pytest.raises(InputValidationError, match="シンボリックリンク"):
+        validate_output_path(link, force=True)
+
+
+def test_cli_output_same_as_input_exit_2(tmp_path, capsys):
+    wav = make_wav(tmp_path / "a.wav")
+    before = wav.read_bytes()
+    assert main([str(wav), "-o", str(wav)]) == 2
+    assert wav.read_bytes() == before
+    assert "エラー" in capsys.readouterr().err
+
+
+def test_cli_output_existing_exit_2(tmp_path):
+    wav = make_wav(tmp_path / "a.wav")
+    out = tmp_path / "out.txt"
+    out.write_text("old")
+    assert main([str(wav), "-o", str(out)]) == 2
+    assert out.read_text() == "old"
+
+
+def test_cli_output_symlink_exit_2(tmp_path):
+    wav = make_wav(tmp_path / "a.wav")
+    real = tmp_path / "real.txt"
+    real.write_text("old")
+    link = tmp_path / "link.txt"
+    link.symlink_to(real)
+    assert main([str(wav), "-o", str(link), "--force"]) == 2
+    assert real.read_text() == "old"
+
+
 def test_cli_missing_input_exit_2(tmp_path, capsys):
     assert main([str(tmp_path / "none.wav")]) == 2
     assert "エラー" in capsys.readouterr().err
