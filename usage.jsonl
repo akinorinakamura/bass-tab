@@ -9,3 +9,4 @@
 {"kind": "usage", "role": "reviewer", "cost": 0.0695341, "tokens": 13911, "turns": 1, "ok": true, "limit_hit": false, "subtype": "success", "ref": "issue#4", "run": "https://github.com/akinorinakamura/bass-tab/actions/runs/49059969688", "ts": "2026-12-13T03:14:56Z"}
 {"kind": "merge", "pr": 6, "title": "[agent] #2 [提案] fingering：音程から弦・フレット割当", "run": "https://github.com/akinorinakamura/bass-tab/actions/runs/49061213115", "ts": "2026-12-13T03:23:06Z"}
 {"kind": "merge", "pr": 7, "title": "[agent] #3 [提案] テキストTAB出力（export.py）", "run": "https://github.com/akinorinakamura/bass-tab/actions/runs/49061213115", "ts": "2026-12-13T03:23:18Z"}
+{"kind": "merge", "pr": 8, "title": "[agent] #4 [提案] CLIの入力検証とエラー処理", "run": "https://github.com/akinorinakamura/bass-tab/actions/runs/49061213115", "ts": "2026-12-13T03:23:29Z"}
