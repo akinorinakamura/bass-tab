@@ -60,8 +60,9 @@ def main(argv: list[str] | None = None) -> int:
         # 一時ファイルは with を抜ける時（成功・失敗とも）に削除される
         with separated_bass(args.input, max_size_bytes=max_size) as bass_wav:
             try:
-                notes = transcribe(bass_wav)
-            except TranscriptionError as e:
+                # 分離ステムは自前の出力（入力より大きくなりうる）なのでサイズ上限は掛けない
+                notes = transcribe(bass_wav, max_size_bytes=sys.maxsize)
+            except (TranscriptionError, InputValidationError) as e:
                 print(f"エラー: 音程検出に失敗しました: {e}", file=sys.stderr)
                 return EXIT_TRANSCRIPTION_FAILED
     except SeparationError as e:
@@ -77,7 +78,7 @@ def main(argv: list[str] | None = None) -> int:
     try:
         bpm = args.bpm
         if bpm is None:
-            bpm = detect_bpm(args.input)
+            bpm = detect_bpm(args.input, max_size_bytes=max_size)
             if not is_valid_bpm(bpm):
                 print(
                     f"警告: BPMを正しく検出できませんでした。{DEFAULT_BPM:g} で続行します",

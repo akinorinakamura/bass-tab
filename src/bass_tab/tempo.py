@@ -5,7 +5,7 @@ import importlib
 import os
 import warnings
 
-from .audio_input import validate_audio_path
+from .audio_input import DEFAULT_MAX_SIZE_BYTES, validate_audio_path
 
 DEFAULT_BPM = 120.0
 MIN_BPM = 40.0
@@ -16,13 +16,15 @@ def is_valid_bpm(bpm: float) -> bool:
     return MIN_BPM <= bpm <= MAX_BPM  # NaN は False になる
 
 
-def detect_bpm(wav_path: str | os.PathLike[str]) -> float:
+def detect_bpm(
+    wav_path: str | os.PathLike[str], max_size_bytes: int = DEFAULT_MAX_SIZE_BYTES
+) -> float:
     """WAV のBPMを推定する。失敗・範囲外のときは警告を出して DEFAULT_BPM を返す。
 
     librosa は呼び出し時に初めて import する。
     """
     try:
-        src = validate_audio_path(wav_path)
+        src = validate_audio_path(wav_path, max_size_bytes=max_size_bytes)
         librosa = importlib.import_module("librosa")
         y, sr = librosa.load(str(src), sr=None, mono=True)
         tempo, _ = librosa.beat.beat_track(y=y, sr=sr)
