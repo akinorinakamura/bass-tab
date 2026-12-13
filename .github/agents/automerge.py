@@ -60,7 +60,7 @@ def try_merge(number: int, wait_for_mergeable: bool = False) -> str:
         return _needs_human(number, f"保護されたファイルに触れています（{', '.join(touched)}）")
 
     state = pr.get("mergeable")
-    tries = 6 if wait_for_mergeable else 1
+    tries = 12 if wait_for_mergeable else 1
     while state == "UNKNOWN" and tries > 1:
         time.sleep(5)
         tries -= 1
@@ -96,7 +96,8 @@ def sweep() -> dict:
     for pr in sorted(lib.open_agent_prs(), key=lambda p: p["number"]):
         if pr.get("isDraft"):
             continue
-        status = try_merge(pr["number"])
+        # main が更新された直後は GitHub がマージ可否を計算中（UNKNOWN）のことが多いので待つ
+        status = try_merge(pr["number"], wait_for_mergeable=True)
         results[status] = results.get(status, 0) + 1
     return results
 
