@@ -42,8 +42,14 @@
     "labels": ["proposal", "audit"],
     "sizes": ["S", "M"],
     "skip_severities": ["low"],
-    "max_per_day": 4,
+    "max_per_day": 10,
     "owner_issues": true
+  },
+
+  "refill": {
+    "_readme": "実装待ちが空になったら、その場で C（提案）と B（監査）を交互に走らせて補充する。1件も出なかったら cooldown の間は休む。",
+    "enabled": true,
+    "cooldown_hours_when_empty": 6
   },
 
   "auto_merge": {

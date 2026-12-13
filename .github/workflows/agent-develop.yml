@@ -1,12 +1,13 @@
 # A（開発）+ B（レビュー）のパイプライン
-# - 2時間おき：承認済みIssueを拾って実装 → テスト → レビュー → PR
+# - 1時間おき：自動マージ → 承認済みIssueを拾って実装 → テスト → レビュー → PR
+#   （実装待ちが空なら、C の提案と B の監査を交互に走らせて補充）
 # - Issueに approved を付けた直後：すぐ着手
 # - PRに agent:revise を付けた直後：PRのコメントに従って修正
 name: agent-develop
 
 on:
   schedule:
-    - cron: "15 */2 * * *"
+    - cron: "15 * * * *"
   workflow_dispatch:
   issues:
     types: [labeled]
@@ -54,7 +55,18 @@ jobs:
           fi
 
       - uses: ./.github/actions/agent-setup
-        if: steps.guard.outputs.ok == 'true'
+        if: steps.guard.outputs.ok == 'true' || steps.guard.outputs.refill == 'true'
+        with:
+          install-project-deps: ${{ steps.guard.outputs.ok }}
+
+      # 実装待ちが空のとき：提案（C）と監査（B）を交互に走らせて在庫を補充する
+      - name: Refill queue
+        if: steps.guard.outputs.refill == 'true'
+        env:
+          CLAUDE_CODE_OAUTH_TOKEN: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
+          GH_TOKEN: ${{ github.token }}
+          STATE_TOKEN: ${{ github.token }}
+        run: python .github/agents/propose.py --mode auto
 
       - name: Run pipeline
         if: steps.guard.outputs.ok == 'true'
