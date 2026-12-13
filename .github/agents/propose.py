@@ -100,10 +100,27 @@ def issue_body(mode: str, it: dict) -> str:
 
 def main() -> int:
     ap = argparse.ArgumentParser()
-    ap.add_argument("--mode", choices=MODES.keys(), required=True)
+    ap.add_argument("--mode", choices=[*MODES.keys(), "auto"], required=True)
     a = ap.parse_args()
-    m = MODES[a.mode]
     lib.ensure_basics()
+    if a.mode != "auto":
+        run_mode(a.mode)
+        return 0
+    entries, _ = lib.load_state()
+    last = [e for e in entries if e.get("kind") == "refill"]
+    first = "audit" if last and last[-1].get("mode") == "propose" else "propose"
+    second = "propose" if first == "audit" else "audit"
+    created = run_mode(first)
+    if created == 0:
+        lib.log(f"{first} で起票できなかったので {second} を試します")
+        created = run_mode(second)
+    lib.append_state({"kind": "refill", "mode": first, "created": created, "run": lib.run_url()})
+    return 0
+
+
+def run_mode(mode: str) -> int:
+    """起票した件数を返す。"""
+    m = MODES[mode]
 
     max_open = int(lib.CONFIG["proposals"]["max_open"])
     current = open_count(m["label"])
@@ -117,8 +134,8 @@ def main() -> int:
         return 0
 
     titles = existing_titles()
-    prompt = propose_prompt(n, titles) if a.mode == "propose" else audit_prompt(n, titles)
-    res = lib.run_claude(m["role"], prompt, ["Read", "Glob", "Grep"], a.mode)
+    prompt = propose_prompt(n, titles) if mode == "propose" else audit_prompt(n, titles)
+    res = lib.run_claude(m["role"], prompt, ["Read", "Glob", "Grep"], mode)
     if not res.ok:
         lib.log(f"Claudeの実行に失敗しました：{res.text[:500]}")
         return 0
@@ -137,7 +154,7 @@ def main() -> int:
         args = ["issue", "create", "--title", f"{m['prefix']} {title}", "--label", m["label"], "--body-file", "-"]
         if size in ("S", "M", "L"):
             args += ["--label", f"size:{size}"]
-        url = lib.gh(*args, input=issue_body(a.mode, it)).stdout.strip()
+        url = lib.gh(*args, input=issue_body(mode, it)).stdout.strip()
         lib.log(f"起票：{url}")
         if approve_left > 0 and lib.auto_approve_eligible(m["label"], size, str(it.get("severity", ""))):
             number = url.rstrip("/").split("/")[-1]
@@ -151,7 +168,7 @@ def main() -> int:
         if created >= n:
             break
     lib.log(f"{created} 件起票しました（候補 {len(items)} 件）")
-    return 0
+    return created
 
 
 if __name__ == "__main__":

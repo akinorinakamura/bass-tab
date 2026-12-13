@@ -84,8 +84,43 @@ def try_merge(number: int, wait_for_mergeable: bool = False) -> str:
         lib.log(f"PR #{number}：マージに失敗しました：{r.stderr[-500:]}")
         return "error"
     lib.log(f"PR #{number} を自動マージしました：{pr['title']}")
+    issue = _issue_of(pr)
+    if issue:
+        _close_issue(issue, number)
     lib.append_state({"kind": "merge", "pr": number, "title": pr["title"], "run": lib.run_url()})
     return "merged"
+
+
+def _close_issue(issue: int, pr_number: int) -> None:
+    lib.gh("issue", "close", str(issue), "--comment", f"✅ PR #{pr_number} で実装し、マージしました。", check=False)
+    lib.gh("issue", "edit", str(issue), "--remove-label", "agent:pr-open", check=False)
+    lib.log(f"Issue #{issue} を閉じました（PR #{pr_number}）")
+
+
+def close_merged_issues() -> int:
+    """PRがマージ済みなのに開いたままのIssue（agent:pr-open）を閉じる。"""
+    stale = lib.gh_json("issue", "list", "--state", "open", "--label", "agent:pr-open",
+                        "--json", "number", "--limit", "100") or []
+    if not stale:
+        return 0
+    merged = lib.gh_json("pr", "list", "--state", "merged", "--json", "number,body,headRefName",
+                         "--limit", "100") or []
+    by_issue = {}
+    for p in merged:
+        if p["headRefName"].startswith("agent/"):
+            n = _issue_of(p)
+            if n:
+                by_issue.setdefault(n, p["number"])
+    open_prs = {(_issue_of(p) or 0) for p in
+                (lib.gh_json("pr", "list", "--state", "open", "--json", "number,body,headRefName",
+                             "--limit", "100") or []) if p["headRefName"].startswith("agent/")}
+    closed = 0
+    for it in stale:
+        n = it["number"]
+        if n in by_issue and n not in open_prs:
+            _close_issue(n, by_issue[n])
+            closed += 1
+    return closed
 
 
 def sweep() -> dict:
@@ -99,6 +134,7 @@ def sweep() -> dict:
         # main が更新された直後は GitHub がマージ可否を計算中（UNKNOWN）のことが多いので待つ
         status = try_merge(pr["number"], wait_for_mergeable=True)
         results[status] = results.get(status, 0) + 1
+    close_merged_issues()
     return results
 
 

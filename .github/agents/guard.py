@@ -20,6 +20,19 @@ def queue_has_work() -> bool:
     return any(not ({lb["name"] for lb in i["labels"]} & busy) for i in items)
 
 
+def refill_cooling_down() -> bool:
+    """前回の補充で1件も起票できなかったら、しばらく補充を休む（むだな消費を防ぐ）。"""
+    hours = float((lib.CONFIG.get("refill") or {}).get("cooldown_hours_when_empty", 6))
+    entries, _ = lib.load_state()
+    last = [e for e in entries if e.get("kind") == "refill"]
+    if not last or last[-1].get("created", 1) > 0:
+        return False
+    if lib.parse_iso(last[-1]["ts"]) > lib.now() - lib.dt.timedelta(hours=hours):
+        lib.log(f"前回の補充で新しい提案が出なかったので、{hours:.0f}時間は補充を休みます")
+        return True
+    return False
+
+
 def main() -> int:
     ap = argparse.ArgumentParser()
     ap.add_argument("--roles", default="developer,reviewer")
@@ -32,17 +45,20 @@ def main() -> int:
         automerge.sweep()
         just_approved = automerge.approve_owner_issues()
     ok, reasons, st = lib.guard(*[r for r in a.roles.split(",") if r])
-    if ok and a.need_queue and lib.pr_limit_reached():
-        ok = False
+    work, refill = ok, False
+    if work and a.need_queue and lib.pr_limit_reached():
+        work = False
     # 付けたばかりのラベルは一覧に反映されるまで少しかかるので、今承認したものがあれば作業ありとみなす
-    if ok and a.need_queue and not just_approved and not queue_has_work():
-        ok = False
-        lib.log("実装待ちの承認済みIssueがないので、今回は何もしません")
-    lib.log(f"週 ${st['week']:.2f}/${st['week_limit']:.2f}　5時間 ${st['h5']:.2f}/${st['h5_limit']:.2f}　→ ok={ok}")
+    if work and a.need_queue and not just_approved and not queue_has_work():
+        work = False
+        refill = bool((lib.CONFIG.get("refill") or {}).get("enabled")) and not refill_cooling_down()
+        lib.log("実装待ちの承認済みIssueがありません" + ("。提案・監査で補充します" if refill else ""))
+    lib.log(f"週 ${st['week']:.2f}/${st['week_limit']:.2f}　5時間 ${st['h5']:.2f}/${st['h5_limit']:.2f}"
+            f"　→ ok={work} refill={refill}")
     out = os.environ.get("GITHUB_OUTPUT")
     if out:
         with open(out, "a", encoding="utf-8") as f:
-            f.write(f"ok={'true' if ok else 'false'}\n")
+            f.write(f"ok={'true' if work else 'false'}\nrefill={'true' if refill else 'false'}\n")
     return 0
 
 
