@@ -7,8 +7,10 @@ from .audio_input import (
     DEFAULT_MAX_SIZE_BYTES,
     InputValidationError,
     validate_audio_path,
+    validate_debug_dir,
     validate_output_path,
 )
+from .debug_output import save_bass_wav, write_debug_files
 from .export import to_text_tab
 from .fingering import assign_fingering
 from .separate import SeparationError, separated_bass
@@ -28,6 +30,10 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--output", "-o", help="出力ファイルのパス（省略時は標準出力）")
     parser.add_argument("--force", action="store_true", help="既存の出力ファイルを上書きする")
     parser.add_argument(
+        "--debug-dir",
+        help="途中経過（bass.wav・ノートCSV・MIDI・summary.txt）を保存するディレクトリ。省略時は何も保存しない",
+    )
+    parser.add_argument(
         "--bpm",
         type=float,
         help=f"BPMを手動で指定（{MIN_BPM:g}〜{MAX_BPM:g}）。省略時は自動検出。倍・半分に検出されたときはこれで直す",
@@ -45,10 +51,13 @@ def main(argv: list[str] | None = None) -> int:
         return 0
     max_size = int(args.max_size_mb * 1024 * 1024)
     output_path = None
+    debug_dir = None
     try:
         input_path = validate_audio_path(args.input, max_size_bytes=max_size)
         if args.output:
             output_path = validate_output_path(args.output, input_path=input_path, force=args.force)
+        if args.debug_dir:
+            debug_dir = validate_debug_dir(args.debug_dir, input_path=input_path, force=args.force)
     except InputValidationError as e:
         print(f"エラー: {e}", file=sys.stderr)
         return EXIT_INVALID_INPUT
@@ -56,12 +65,22 @@ def main(argv: list[str] | None = None) -> int:
         print(f"エラー: --bpm は {MIN_BPM:g}〜{MAX_BPM:g} の範囲で指定してください", file=sys.stderr)
         return EXIT_INVALID_INPUT
 
+    raw_notes: list = []
     try:
         # 一時ファイルは with を抜ける時（成功・失敗とも）に削除される
         with separated_bass(args.input, max_size_bytes=max_size) as bass_wav:
             try:
                 # 分離ステムは自前の出力（入力より大きくなりうる）なのでサイズ上限は掛けない
-                notes = transcribe(bass_wav, max_size_bytes=sys.maxsize)
+                if debug_dir is None:
+                    notes = transcribe(bass_wav, max_size_bytes=sys.maxsize)
+                else:
+                    save_bass_wav(debug_dir, bass_wav)  # 一時ディレクトリが消える前に退避
+                    notes = transcribe(bass_wav, max_size_bytes=sys.maxsize, raw_out=raw_notes)
+            except OSError as e:
+                if debug_dir is None:
+                    raise
+                print(f"エラー: デバッグ用ファイルを書き込めません: {e}", file=sys.stderr)
+                return EXIT_OUTPUT_FAILED
             except (TranscriptionError, InputValidationError) as e:
                 print(f"エラー: 音程検出に失敗しました: {e}", file=sys.stderr)
                 return EXIT_TRANSCRIPTION_FAILED
@@ -95,6 +114,20 @@ def main(argv: list[str] | None = None) -> int:
     except Exception as e:
         print(f"エラー: TAB譜の作成に失敗しました: {e}", file=sys.stderr)
         return EXIT_UNEXPECTED
+
+    if debug_dir is not None:
+        try:
+            write_debug_files(
+                debug_dir,
+                raw=raw_notes,
+                notes=notes,
+                bpm=bpm,
+                offset=offset,
+                unplayable_count=len(result.unplayable),
+            )
+        except OSError as e:
+            print(f"エラー: デバッグ用ファイルを書き込めません: {e}", file=sys.stderr)
+            return EXIT_OUTPUT_FAILED
 
     if output_path is not None:
         try:

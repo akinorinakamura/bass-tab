@@ -113,3 +113,35 @@ def validate_output_path(
     if target.exists() and not force:
         raise InputValidationError(f"出力先に既にファイルがあります（上書きするには --force）: {raw}")
     return target
+
+
+DEBUG_FILE_NAMES = ("bass.wav", "notes_raw.csv", "notes_clean.csv", "notes.mid", "summary.txt")
+
+
+def validate_debug_dir(
+    path: str | os.PathLike[str],
+    input_path: str | os.PathLike[str] | None = None,
+    force: bool = False,
+) -> Path:
+    """--debug-dir を検証し、絶対パスを返す（ディレクトリは作らない）。
+
+    親ディレクトリが存在し、指定先がファイル・シンボリックリンクでないこと。
+    中の保存対象ファイルは、入力ファイルと同じ・既存（force なし）のものを許さない。
+    """
+    raw = Path(path)
+    _reject_parent_refs(raw, "デバッグ出力先")
+    if not raw.name:
+        raise InputValidationError("デバッグ出力先が空です")
+    full = Path.cwd() / raw
+    parent = full.parent.resolve()
+    if not parent.is_dir():
+        raise InputValidationError(f"デバッグ出力先の親ディレクトリが存在しません: {parent}")
+    target = parent / full.name
+    if target.is_symlink():
+        raise InputValidationError(f"デバッグ出力先がシンボリックリンクです: {raw}")
+    if target.exists():
+        if not target.is_dir():
+            raise InputValidationError(f"デバッグ出力先がディレクトリではありません: {raw}")
+        for name in DEBUG_FILE_NAMES:
+            validate_output_path(target / name, input_path=input_path, force=force)
+    return target
