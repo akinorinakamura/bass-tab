@@ -6,10 +6,17 @@ import pytest
 
 from bass_tab.models import Note
 from bass_tab.transcribe import (
+    BASS_FRAME_THRESHOLD,
+    BASS_MAX_FREQUENCY,
+    BASS_MIN_FREQUENCY,
+    BASS_ONSET_THRESHOLD,
     BasicPitchNotInstalledError,
+    RawNote,
     TranscriptionError,
     clean_notes,
+    filter_by_amplitude,
     filter_notes,
+    to_monophonic,
     transcribe,
 )
 
@@ -26,7 +33,12 @@ def _make_wav(path):
 def _fake_basic_pitch(monkeypatch, events):
     pkg = types.ModuleType("basic_pitch")
     mod = types.ModuleType("basic_pitch.inference")
-    mod.predict = lambda path: (None, None, events)
+    def predict(path, **kwargs):
+        mod.calls.append(kwargs)
+        return None, None, events
+
+    mod.calls = []
+    mod.predict = predict
     pkg.inference = mod
     monkeypatch.setitem(sys.modules, "basic_pitch", pkg)
     monkeypatch.setitem(sys.modules, "basic_pitch.inference", mod)
@@ -59,7 +71,7 @@ def test_transcribe_sorted_notes(tmp_path, monkeypatch):
     ]
     _fake_basic_pitch(monkeypatch, events)
     notes = transcribe(_make_wav(tmp_path / "bass.wav"))
-    assert notes == [Note(0.0, 0.5, 33), Note(0.0, 0.5, 45), Note(1.0, 0.5, 40)]
+    assert notes == [Note(0.0, 0.5, 33), Note(1.0, 0.5, 40)]
     assert [n.start for n in notes] == sorted(n.start for n in notes)
 
 
@@ -71,7 +83,7 @@ def test_transcribe_not_installed(tmp_path, monkeypatch):
 
 def test_transcribe_wraps_model_error(tmp_path, monkeypatch):
     _fake_basic_pitch(monkeypatch, [])
-    sys.modules["basic_pitch.inference"].predict = lambda p: 1 / 0
+    sys.modules["basic_pitch.inference"].predict = lambda p, **kw: 1 / 0
     with pytest.raises(TranscriptionError):
         transcribe(_make_wav(tmp_path / "bass.wav"))
 
@@ -112,3 +124,64 @@ def test_transcribe_reports_removed_count(tmp_path, monkeypatch, capsys):
     _fake_basic_pitch(monkeypatch, [(0.0, 0.5, 40, 0.8, None), (1.0, 1.5, 100, 0.8, None)])
     transcribe(_make_wav(tmp_path / "bass.wav"))
     assert "1" in capsys.readouterr().err
+
+
+def test_transcribe_passes_bass_params_to_predict(tmp_path, monkeypatch):
+    _fake_basic_pitch(monkeypatch, [])
+    transcribe(_make_wav(tmp_path / "bass.wav"))
+    assert sys.modules["basic_pitch.inference"].calls == [
+        {
+            "onset_threshold": BASS_ONSET_THRESHOLD,
+            "frame_threshold": BASS_FRAME_THRESHOLD,
+            "minimum_frequency": BASS_MIN_FREQUENCY,
+            "maximum_frequency": BASS_MAX_FREQUENCY,
+        }
+    ]
+    assert BASS_MIN_FREQUENCY == 30 and BASS_MAX_FREQUENCY == 400
+
+
+def test_transcribe_drops_weak_and_octave_events(tmp_path, monkeypatch):
+    events = [
+        (0.0, 0.5, 40, 0.8, None),
+        (0.0, 0.5, 52, 0.9, None),  # 1オクターブ上（倍音）
+        (1.0, 1.5, 43, 0.05, None),  # 弱い
+    ]
+    _fake_basic_pitch(monkeypatch, events)
+    assert transcribe(_make_wav(tmp_path / "bass.wav")) == [Note(0.0, 0.5, 40)]
+
+
+def test_amplitude_filter():
+    notes = [RawNote(0, 1, 40, 0.1), RawNote(1, 2, 40, 0.3), RawNote(2, 3, 40, 0.9)]
+    assert [n.amplitude for n in filter_by_amplitude(notes)] == [0.3, 0.9]
+    assert filter_by_amplitude(notes, min_amplitude=0.5) == [notes[2]]
+
+
+def test_mono_keeps_stronger_of_overlapping():
+    a, b = RawNote(0, 1, 40, 0.9), RawNote(0.5, 1.5, 43, 0.5)
+    assert to_monophonic([a, b]) == [a]
+
+
+def test_mono_same_strength_prefers_lower():
+    a, b = RawNote(0, 1, 45, 0.82), RawNote(0, 1, 40, 0.80)
+    assert to_monophonic([a, b]) == [b]
+
+
+def test_mono_octave_up_removed_even_if_stronger():
+    low, high = RawNote(0, 1, 40, 0.6), RawNote(0, 1, 52, 0.9)
+    assert to_monophonic([high, low]) == [low]
+
+
+def test_mono_octave_kept_when_not_overlapping_or_lower_is_weak():
+    low, high = RawNote(0, 1, 40, 0.6), RawNote(1, 2, 52, 0.9)
+    assert to_monophonic([low, high]) == [low, high]
+    weak, strong = RawNote(0, 1, 40, 0.1), RawNote(0, 1, 52, 0.9)
+    assert to_monophonic([weak, strong]) == [strong]
+
+
+def test_mono_result_never_overlaps_and_sorted():
+    notes = [RawNote(i * 0.3, i * 0.3 + 0.5, 40 + i % 5, 0.5 + 0.05 * (i % 3)) for i in range(20)]
+    out = to_monophonic(notes)
+    assert out
+    for x, y in zip(out, out[1:]):
+        assert x.end <= y.start + 1e-9
+    assert to_monophonic([]) == []

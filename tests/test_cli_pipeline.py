@@ -92,7 +92,7 @@ def test_oversized_stem_is_not_rejected(wav, tmp_path, tmp_root, monkeypatch):
     monkeypatch.setattr(
         tr.importlib,
         "import_module",
-        lambda name: type("M", (), {"predict": staticmethod(lambda p: (None, None, []))}),
+        lambda name: type("M", (), {"predict": staticmethod(lambda p, **kw: (None, None, []))}),
     )
     # 入力(約1.6KB)より小さい上限では、ステム(約176KB)は上限超過になるはずだが通る
     assert cli.main([str(wav), "--max-size-mb", "0.002", "-o", str(tmp_path / "o.txt")]) == 0
