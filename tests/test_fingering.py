@@ -1,0 +1,108 @@
+import time
+
+import pytest
+
+from bass_tab.fingering import MAX_CHORD_SPAN, Note, assign_fingering
+
+
+def n(midi, start=0.0, dur=0.5):
+    return Note(start, dur, midi)
+
+
+def test_e1_is_open_fourth_string():
+    r = assign_fingering([n(28)])
+    assert [(a.string, a.fret) for a in r.assignments] == [(4, 0)]
+    assert r.unplayable == []
+
+
+def test_prefers_small_movement():
+    # D3(50) は 1弦7F が最小。続く A2(45) は 1弦2F(移動5) より 2弦7F(移動0) を選ぶ
+    r = assign_fingering([n(50, 0.0), n(45, 1.0)])
+    assert [(a.string, a.fret) for a in r.assignments] == [(1, 7), (2, 7)]
+
+
+def test_unplayable_does_not_raise():
+    r = assign_fingering([n(27), n(28, 1.0), n(43 + 25, 2.0)])
+    assert [a.note.midi for a in r.assignments] == [28]
+    assert sorted(x.midi for x in r.unplayable) == [27, 68]
+
+
+def test_chord_uses_different_strings():
+    r = assign_fingering([n(28), n(35)])
+    assert len({a.string for a in r.assignments}) == 2
+    assert r.unplayable == []
+
+
+def test_same_pitch_chord_second_goes_to_other_string():
+    r = assign_fingering([n(43), n(43)])
+    assert len({a.string for a in r.assignments}) == 2
+
+
+def test_five_string_tuning():
+    tuning = (23, 28, 33, 38, 43)
+    r = assign_fingering([n(23)], tuning=tuning)
+    assert [(a.string, a.fret) for a in r.assignments] == [(5, 0)]
+
+
+def test_max_fret_argument():
+    r = assign_fingering([n(28 + 13)], tuning=(28,), max_fret=12)
+    assert len(r.unplayable) == 1
+
+
+def test_empty():
+    r = assign_fingering([])
+    assert r.assignments == [] and r.unplayable == []
+
+
+def test_more_notes_than_strings_overflow_to_unplayable():
+    r = assign_fingering([n(m) for m in (28, 33, 38, 43, 45)])
+    assert len(r.assignments) == 4
+    assert len(r.unplayable) == 1
+    assert len({a.string for a in r.assignments}) == 4
+
+
+def test_large_group_finishes_quickly():
+    notes = [n(m) for m in range(28, 40)]
+    t0 = time.time()
+    r = assign_fingering(notes)
+    assert time.time() - t0 < 2
+    assert len(r.assignments) + len(r.unplayable) == 12
+    assert len({a.string for a in r.assignments}) == len(r.assignments)
+
+
+def test_chord_span_limit_respected():
+    r = assign_fingering([n(33 + 7), n(38 + 12), n(43 + 1)])
+    fretted = [a.fret for a in r.assignments if a.fret > 0]
+    assert not fretted or max(fretted) - min(fretted) <= MAX_CHORD_SPAN
+    assert len(r.assignments) + len(r.unplayable) == 3
+
+
+def test_chord_tolerance_boundary():
+    same = assign_fingering([n(43, 0.0), n(43, 0.02)])
+    assert len({a.string for a in same.assignments}) == 2  # 同時扱い
+    apart = assign_fingering([n(43, 0.0), n(43, 0.05)])
+    assert apart.assignments[0].string == apart.assignments[1].string  # 別グループ
+
+
+def test_prev_fret_carried_after_chord():
+    r = assign_fingering([n(40, 0.0), n(47, 0.0), n(50, 1.0)])
+    last = r.assignments[-1]
+    assert last.note.midi == 50 and (last.string, last.fret) == (1, 7)
+
+
+def test_unplayable_sorted_by_start():
+    r = assign_fingering([n(10, 2.0), n(20, 0.0), n(28, 1.0)])
+    assert [x.start for x in r.unplayable] == [0.0, 2.0]
+
+
+def test_duplicate_same_object_ok():
+    note = n(43)
+    r = assign_fingering([note, note])
+    assert len(r.assignments) == 2
+
+
+def test_invalid_args():
+    with pytest.raises(ValueError):
+        assign_fingering([], tuning=(43, 28))
+    with pytest.raises(ValueError):
+        assign_fingering([], max_fret=-1)
