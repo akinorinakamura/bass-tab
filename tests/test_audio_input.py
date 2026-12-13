@@ -1,0 +1,122 @@
+import wave
+
+import pytest
+
+from bass_tab.audio_input import InputValidationError, validate_audio_path, validate_output_path
+from bass_tab.cli import main
+
+
+def make_wav(path, frames=100):
+    with wave.open(str(path), "wb") as w:
+        w.setnchannels(1)
+        w.setsampwidth(2)
+        w.setframerate(8000)
+        w.writeframes(b"\x00\x00" * frames)
+    return path
+
+
+def test_valid_wav_accepted(tmp_path):
+    p = make_wav(tmp_path / "a.wav")
+    assert validate_audio_path(p) == p.resolve()
+
+
+def test_missing_file_rejected(tmp_path):
+    with pytest.raises(InputValidationError, match="見つかりません"):
+        validate_audio_path(tmp_path / "none.wav")
+
+
+def test_wrong_extension_rejected(tmp_path):
+    p = tmp_path / "a.mp3"
+    p.write_bytes(b"x")
+    with pytest.raises(InputValidationError, match="拡張子"):
+        validate_audio_path(p)
+
+
+def test_fake_wav_rejected(tmp_path):
+    p = tmp_path / "fake.wav"
+    p.write_bytes(b"this is not a wav file")
+    with pytest.raises(InputValidationError, match="WAV"):
+        validate_audio_path(p)
+
+
+def test_size_limit(tmp_path):
+    p = make_wav(tmp_path / "a.wav", frames=1000)
+    with pytest.raises(InputValidationError, match="サイズ"):
+        validate_audio_path(p, max_size_bytes=100)
+    assert validate_audio_path(p, max_size_bytes=10**6)
+
+
+def test_directory_rejected(tmp_path):
+    d = tmp_path / "dir.wav"
+    d.mkdir()
+    with pytest.raises(InputValidationError, match="通常のファイル"):
+        validate_audio_path(d)
+
+
+def test_parent_reference_rejected(tmp_path):
+    make_wav(tmp_path / "a.wav")
+    (tmp_path / "sub").mkdir()
+    with pytest.raises(InputValidationError, match=r"\.\."):
+        validate_audio_path(tmp_path / "sub" / ".." / "a.wav")
+
+
+def test_symlink_policy_validates_resolved_target(tmp_path):
+    real = make_wav(tmp_path / "real.wav")
+    link = tmp_path / "link.wav"
+    link.symlink_to(real)
+    assert validate_audio_path(link) == real.resolve()
+    # .wav 名のリンクでも、リンク先が WAV でなければ拒否する
+    other = tmp_path / "secret.txt"
+    other.write_bytes(b"secret")
+    bad = tmp_path / "bad.wav"
+    bad.symlink_to(other)
+    with pytest.raises(InputValidationError, match="拡張子"):
+        validate_audio_path(bad)
+
+
+def test_output_parent_must_exist(tmp_path):
+    with pytest.raises(InputValidationError, match="親ディレクトリ"):
+        validate_output_path(tmp_path / "nodir" / "out.txt")
+
+
+def test_output_directory_rejected(tmp_path):
+    with pytest.raises(InputValidationError, match="ディレクトリ"):
+        validate_output_path(tmp_path)
+
+
+def test_output_parent_reference_rejected(tmp_path):
+    with pytest.raises(InputValidationError, match=r"\.\."):
+        validate_output_path(tmp_path / ".." / "out.txt")
+
+
+def test_output_ok(tmp_path):
+    assert validate_output_path(tmp_path / "out.txt") == tmp_path.resolve() / "out.txt"
+
+
+def test_cli_missing_input_exit_2(tmp_path, capsys):
+    assert main([str(tmp_path / "none.wav")]) == 2
+    assert "エラー" in capsys.readouterr().err
+
+
+def test_cli_fake_wav_exit_2(tmp_path, capsys):
+    p = tmp_path / "fake.wav"
+    p.write_bytes(b"xxxx")
+    assert main([str(p)]) == 2
+    assert "WAV" in capsys.readouterr().err
+
+
+def test_cli_bad_output_exit_2(tmp_path, capsys):
+    p = make_wav(tmp_path / "a.wav")
+    assert main([str(p), "--output", str(tmp_path / "nodir" / "o.txt")]) == 2
+    assert "親ディレクトリ" in capsys.readouterr().err
+
+
+def test_cli_size_limit_option(tmp_path, capsys):
+    p = make_wav(tmp_path / "a.wav", frames=10000)
+    assert main([str(p), "--max-size-mb", "0.001"]) == 2
+
+
+def test_cli_valid_input_passes_validation(tmp_path, capsys):
+    p = make_wav(tmp_path / "a.wav")
+    assert main([str(p), "--output", str(tmp_path / "o.txt")]) == 1
+    assert "未実装" in capsys.readouterr().err
