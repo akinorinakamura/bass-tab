@@ -46,13 +46,23 @@ class Outcome:
 
 
 # ---------------------------------------------------------------- Issue の選択
-def approved_by_trusted(number: int) -> bool:
-    events = lib.gh_api(f"repos/{lib.REPO}/issues/{number}/events?per_page=100") or []
+def approved_by_trusted(issue: dict) -> bool:
+    """approved を付けたのが承認者か。自動承認（ボット）は、ボット自身が起票した提案・指摘だけ認める。"""
+    events = lib.gh_api(f"repos/{lib.REPO}/issues/{issue['number']}/events?per_page=100") or []
     last = None
     for ev in events:
         if ev.get("event") == "labeled" and (ev.get("label") or {}).get("name") == "approved":
             last = ev
-    return bool(last and (last.get("actor") or {}).get("login") in lib.approvers())
+    if not last:
+        return False
+    actor = (last.get("actor") or {}).get("login", "")
+    if actor in lib.approvers():
+        return True
+    author = (issue.get("author") or {}).get("login", "")
+    labels = {lb["name"] for lb in issue.get("labels", [])}
+    auto_labels = set((lib.CONFIG.get("auto_approve") or {}).get("labels", []))
+    return (actor in lib.BOT_LOGINS and author in lib.BOT_LOGINS and bool(labels & auto_labels)
+            and bool((lib.CONFIG.get("auto_approve") or {}).get("enabled")))
 
 
 def clear_stale_in_progress() -> None:
@@ -66,13 +76,13 @@ def clear_stale_in_progress() -> None:
 
 def pick_issue() -> dict | None:
     issues = lib.gh_json("issue", "list", "--label", "approved", "--state", "open",
-                         "--json", "number,title,body,labels,createdAt", "--limit", "50") or []
+                         "--json", "number,title,body,labels,createdAt,author", "--limit", "50") or []
     skip = {"agent:in-progress", "agent:pr-open", "agent:failed", lib.CONTROL_LABEL}
     for it in sorted(issues, key=lambda i: i["createdAt"]):
         names = {lb["name"] for lb in it.get("labels", [])}
         if names & skip:
             continue
-        if not approved_by_trusted(it["number"]):
+        if not approved_by_trusted(it):
             lib.log(f"#{it['number']} は承認者以外が approved を付けたのでスキップします")
             continue
         return it
@@ -278,6 +288,8 @@ def mark_failed(number: int, message: str) -> None:
 # ---------------------------------------------------------------- 新規開発
 def develop_one(default: str) -> bool:
     """1件処理したら True。処理対象がない・予算切れなら False。"""
+    if lib.pr_limit_reached():
+        return False
     ok, _, _ = lib.guard("developer", "reviewer")
     if not ok:
         return False

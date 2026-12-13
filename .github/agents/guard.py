@@ -26,6 +26,8 @@ def main() -> int:
     a = ap.parse_args()
     lib.ensure_basics()
     ok, reasons, st = lib.guard(*[r for r in a.roles.split(",") if r])
+    if ok and a.need_queue and lib.pr_limit_reached():
+        ok = False
     if ok and a.need_queue and not queue_has_work():
         ok = False
         lib.log("実装待ちの承認済みIssueがないので、今回は何もしません")

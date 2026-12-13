@@ -78,7 +78,7 @@ def build_report(entries: list[dict], queue: dict, paused_manual: bool, repo: st
         "",
         "## 操作方法",
         "- **全停止**：このIssueに `agent:paused` ラベルを付ける（外すと再開）",
-        "- **実装を許可**：提案・指摘のIssueに `approved` ラベルを付ける",
+        "- **実装を許可**：提案・指摘のIssueに `approved` ラベルを付ける（小〜中規模の提案は1日の上限まで自動承認。止めたいIssueは `approved` を外すかクローズ）",
         "- **PRの修正依頼**：PRにコメントを書いて `agent:revise` ラベルを付ける",
         "- **失敗の再挑戦**：Issueを補足して `agent:failed` ラベルを外す",
         "",
@@ -123,13 +123,16 @@ def collect_queue() -> dict:
 
 def daily_comment(summary: dict, queue: dict) -> str:
     st = summary["status"]
+    limit = int(lib.CONFIG["pipeline"].get("max_open_prs", 0) or 0)
     state = "🟢 稼働中" if summary["ok"] else "⏸ 停止中"
     todo = queue["proposal"] + queue["audit"] + queue["prs"]
     return (f"☀️ **デイリーレポート**（{lib.now().astimezone(lib.JST):%m/%d}）　{state}\n\n"
             f"- 週の使用：${st['week']:.2f} / ${st['week_budget']:.2f}（{pct(st['week'], st['week_budget'])}）\n"
             f"- あなたの確認待ち：**{todo} 件**（提案 {queue['proposal']}・指摘 {queue['audit']}・PR {queue['prs']}）\n"
             f"- 実装待ちキュー：{queue['approved']} 件　／　24時間の失敗：{summary['fails_24h']} 件\n"
-            + ("\n⚠️ 実装待ちが0件です。提案を承認しないと開発エージェントの枠が余ります。" if queue["approved"] == 0 else ""))
+            + ("\n⚠️ 実装待ちが0件です。提案を承認しないと開発エージェントの枠が余ります。" if queue["approved"] == 0 else "")
+            + (f"\n⚠️ 未マージのPRが上限（{limit}件）に達しているため、新しい実装を止めています。PRを確認・マージしてください。"
+               if limit and queue["prs"] >= limit else ""))
 
 
 def main() -> int:

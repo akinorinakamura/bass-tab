@@ -294,6 +294,51 @@ def ensure_basics() -> int:
     return int(url.rstrip("/").split("/")[-1])
 
 
+# ---------------------------------------------------------------- PR数の上限と自動承認
+BOT_LOGINS = {"github-actions[bot]", "github-actions", "app/github-actions"}
+
+
+def open_agent_prs() -> list[dict]:
+    prs = gh_json("pr", "list", "--state", "open", "--json", "number,headRefName,isDraft",
+                  "--limit", "100") or []
+    return [p for p in prs if p["headRefName"].startswith("agent/")]
+
+
+def pr_limit_reached() -> bool:
+    limit = int(CONFIG["pipeline"].get("max_open_prs", 0) or 0)
+    if limit <= 0:
+        return False
+    n = len(open_agent_prs())
+    if n >= limit:
+        log(f"未マージのエージェントPRが {n} 件あるので、新しい実装は始めません（上限 {limit}）")
+        return True
+    return False
+
+
+def auto_approve_eligible(label: str, size: str, severity: str = "") -> bool:
+    aa = CONFIG.get("auto_approve") or {}
+    if not aa.get("enabled"):
+        return False
+    if label not in aa.get("labels", []):
+        return False
+    if size not in aa.get("sizes", []):
+        return False
+    if severity and severity.lower() in [s.lower() for s in aa.get("skip_severities", [])]:
+        return False
+    return True
+
+
+def auto_approvals_today(entries: list[dict], at: dt.datetime | None = None) -> int:
+    at = at or now()
+    since = at - dt.timedelta(hours=24)
+    return sum(1 for e in entries if e.get("kind") == "auto_approve" and parse_iso(e["ts"]) >= since)
+
+
+def auto_approve_left(entries: list[dict]) -> int:
+    aa = CONFIG.get("auto_approve") or {}
+    return max(0, int(aa.get("max_per_day", 0)) - auto_approvals_today(entries))
+
+
 # ---------------------------------------------------------------- Claude 実行
 LIMIT_PATTERN = re.compile(
     r"(usage limit|rate.?limit|limit reached|limit will reset|5-hour limit|weekly limit|"
