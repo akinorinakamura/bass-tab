@@ -89,6 +89,7 @@ def write_debug_files(
     bpm: float,
     offset: float,
     unplayable_count: int,
+    silent_regions: Sequence[tuple[float, float]] = (),
 ) -> None:
     """debug_dir（検証済み）に途中経過を保存する。"""
     debug_dir.mkdir(exist_ok=True)
@@ -103,6 +104,11 @@ def write_debug_files(
         f"同時に鳴っているノートの組の数: {count_overlapping_pairs(notes)}",
         f"割り当てできなかったノート数: {unplayable_count}",
     ]
+    if silent_regions:
+        lines.append("ベースなしと判定した区間（秒）:")
+        lines.extend(f"  {s:.2f} - {e:.2f}" for s, e in silent_regions)
+    else:
+        lines.append("ベースなしと判定した区間: なし")
     if not midi_saved:
         lines.append("（pretty_midi が無いため notes.mid は保存していません）")
     (debug_dir / "summary.txt").write_text("\n".join(lines) + "\n", encoding="utf-8")

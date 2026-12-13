@@ -286,3 +286,24 @@ def test_synthetic_wav_through_cli_with_real_models(bass_wav, tmp_path, capsys):
     assert cli.main([str(bass_wav), "-o", str(out)]) == 0
     text = out.read_text(encoding="utf-8")
     assert any(c.isdigit() for c in text)
+
+
+def test_notes_in_silent_region_are_dropped_and_logged(wav, tmp_path, tmp_root, debug_mocks, monkeypatch):
+    # 0〜2秒はベースなし。0.0秒のノートは捨て、0.25秒のノートも捨てる（どちらも区間内）
+    monkeypatch.setattr(cli, "measure_rms", lambda p: ([0.0] * 20 + [0.5] * 30, 0.1))
+    d = tmp_path / "dbg"
+    assert cli.main([str(wav), "--debug-dir", str(d), "-o", str(tmp_path / "o.txt")]) == 0
+    summary = (d / "summary.txt").read_text(encoding="utf-8")
+    assert "0.00 - 2.00" in summary
+    assert "整理後のノート数: 0" in summary
+
+
+def test_rms_failure_keeps_notes(wav, tmp_path, tmp_root, debug_mocks, monkeypatch, capsys):
+    def boom(p):
+        raise RuntimeError("x")
+
+    monkeypatch.setattr(cli, "measure_rms", boom)
+    d = tmp_path / "dbg"
+    assert cli.main([str(wav), "--debug-dir", str(d), "-o", str(tmp_path / "o.txt")]) == 0
+    assert "警告" in capsys.readouterr().err
+    assert "整理後のノート数: 2" in (d / "summary.txt").read_text(encoding="utf-8")
