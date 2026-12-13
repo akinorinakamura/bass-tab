@@ -1,3 +1,4 @@
+import struct
 import wave
 
 import pytest
@@ -13,6 +14,43 @@ def make_wav(path, frames=100):
         w.setframerate(8000)
         w.writeframes(b"\x00\x00" * frames)
     return path
+
+
+def make_raw_wav(path, code, bits, extensible=False, frames=100):
+    """fmt の形式コードを指定して WAV を手組みする（float / extensible 用）。"""
+    ch, rate = 1, 8000
+    block = ch * bits // 8
+    fmt = struct.pack("<HHIIHH", 0xFFFE if extensible else code, ch, rate, rate * block, block, bits)
+    if extensible:
+        guid = struct.pack("<H", code) + b"\x00\x00\x00\x00\x10\x00\x80\x00\x00\xaa\x00\x38\x9b\x71"
+        fmt += struct.pack("<HHI", 22, bits, 4) + guid
+    data = b"\x00" * (block * frames)
+    body = b"WAVE" + b"fmt " + struct.pack("<I", len(fmt)) + fmt + b"data" + struct.pack("<I", len(data)) + data
+    path.write_bytes(b"RIFF" + struct.pack("<I", len(body)) + body)
+    return path
+
+
+def test_float_wav_accepted(tmp_path):
+    p = make_raw_wav(tmp_path / "f.wav", 3, 32)
+    assert validate_audio_path(p) == p.resolve()
+
+
+def test_extensible_wav_accepted(tmp_path):
+    p = make_raw_wav(tmp_path / "e.wav", 1, 24, extensible=True)
+    assert validate_audio_path(p) == p.resolve()
+
+
+def test_unknown_format_code_rejected(tmp_path):
+    p = make_raw_wav(tmp_path / "x.wav", 0x55, 16)
+    with pytest.raises(InputValidationError, match="WAV"):
+        validate_audio_path(p)
+
+
+def test_riff_without_fmt_rejected(tmp_path):
+    p = tmp_path / "n.wav"
+    p.write_bytes(b"RIFF\x04\x00\x00\x00WAVE")
+    with pytest.raises(InputValidationError, match="WAV"):
+        validate_audio_path(p)
 
 
 def test_valid_wav_accepted(tmp_path):
