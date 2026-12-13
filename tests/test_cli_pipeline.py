@@ -1,3 +1,4 @@
+import sys
 import wave
 from pathlib import Path
 
@@ -123,3 +124,27 @@ def test_detect_bpm_exception_is_reported(wav, tmp_root, mocks, monkeypatch, cap
     assert cli.main([str(wav)]) != 0
     assert "エラー" in capsys.readouterr().err
     assert list(tmp_root.iterdir()) == []
+
+
+def test_gp_output_writes_file(wav, tmp_path, tmp_root, mocks):
+    pytest.importorskip("guitarpro")
+    out = tmp_path / "out.gp"
+    assert cli.main([str(wav), "-o", str(out)]) == 0
+    assert out.stat().st_size > 0
+
+
+def test_gp_missing_dependency_exits_nonzero(wav, tmp_path, tmp_root, mocks, monkeypatch, capsys):
+    monkeypatch.setitem(sys.modules, "guitarpro", None)
+    out = tmp_path / "out.gp"
+    assert cli.main([str(wav), "-o", str(out)]) == cli.EXIT_MISSING_DEPENDENCY
+    assert "PyGuitarPro" in capsys.readouterr().err
+    assert not out.exists()
+
+
+def test_gp_oserror_is_output_failed(wav, tmp_path, tmp_root, mocks, monkeypatch, capsys):
+    def boom(*a, **k):
+        raise OSError("disk full")
+
+    monkeypatch.setattr(cli, "to_gp", boom)
+    assert cli.main([str(wav), "-o", str(tmp_path / "out.gp")]) == cli.EXIT_OUTPUT_FAILED
+    assert "書き込めません" in capsys.readouterr().err
