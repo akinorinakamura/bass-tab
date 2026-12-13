@@ -125,6 +125,8 @@ def main() -> int:
 
     items = lib.extract_json_array(res.text)
     seen = {lib.normalize_title(t) for t in titles}
+    entries, _ = lib.load_state()
+    approve_left = lib.auto_approve_left(entries)
     created = 0
     for it in items:
         title = str(it.get("title", "")).strip()[:80]
@@ -137,6 +139,14 @@ def main() -> int:
             args += ["--label", f"size:{size}"]
         url = lib.gh(*args, input=issue_body(a.mode, it)).stdout.strip()
         lib.log(f"起票：{url}")
+        if approve_left > 0 and lib.auto_approve_eligible(m["label"], size, str(it.get("severity", ""))):
+            number = url.rstrip("/").split("/")[-1]
+            lib.gh("issue", "edit", number, "--add-label", "approved")
+            lib.gh("issue", "comment", number, "--body",
+                   "🤖 自動承認しました（設定：auto_approve）。実装させたくない場合は `approved` を外すか、クローズしてください。")
+            lib.append_state({"kind": "auto_approve", "issue": int(number), "run": lib.run_url()})
+            approve_left -= 1
+            lib.log(f"  → 自動承認：#{number}")
         created += 1
         if created >= n:
             break

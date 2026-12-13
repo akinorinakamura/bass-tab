@@ -16,6 +16,7 @@ import re
 import sys
 from dataclasses import dataclass, field
 
+import automerge
 import lib
 
 CFG = lib.CONFIG["pipeline"]
@@ -46,13 +47,26 @@ class Outcome:
 
 
 # ---------------------------------------------------------------- Issue の選択
-def approved_by_trusted(number: int) -> bool:
-    events = lib.gh_api(f"repos/{lib.REPO}/issues/{number}/events?per_page=100") or []
+def approved_by_trusted(issue: dict) -> bool:
+    """approved を付けたのが承認者か。自動承認（ボット）は、ボット自身が起票した提案・指摘だけ認める。"""
+    events = lib.gh_api(f"repos/{lib.REPO}/issues/{issue['number']}/events?per_page=100") or []
     last = None
     for ev in events:
         if ev.get("event") == "labeled" and (ev.get("label") or {}).get("name") == "approved":
             last = ev
-    return bool(last and (last.get("actor") or {}).get("login") in lib.approvers())
+    if not last:
+        return False
+    actor = (last.get("actor") or {}).get("login", "")
+    if actor in lib.approvers():
+        return True
+    author = (issue.get("author") or {}).get("login", "")
+    if actor in lib.BOT_LOGINS and author in lib.approvers() \
+            and (lib.CONFIG.get("auto_approve") or {}).get("owner_issues"):
+        return True
+    labels = {lb["name"] for lb in issue.get("labels", [])}
+    auto_labels = set((lib.CONFIG.get("auto_approve") or {}).get("labels", []))
+    return (actor in lib.BOT_LOGINS and author in lib.BOT_LOGINS and bool(labels & auto_labels)
+            and bool((lib.CONFIG.get("auto_approve") or {}).get("enabled")))
 
 
 def clear_stale_in_progress() -> None:
@@ -66,13 +80,13 @@ def clear_stale_in_progress() -> None:
 
 def pick_issue() -> dict | None:
     issues = lib.gh_json("issue", "list", "--label", "approved", "--state", "open",
-                         "--json", "number,title,body,labels,createdAt", "--limit", "50") or []
+                         "--json", "number,title,body,labels,createdAt,author", "--limit", "50") or []
     skip = {"agent:in-progress", "agent:pr-open", "agent:failed", lib.CONTROL_LABEL}
     for it in sorted(issues, key=lambda i: i["createdAt"]):
         names = {lb["name"] for lb in it.get("labels", [])}
         if names & skip:
             continue
-        if not approved_by_trusted(it["number"]):
+        if not approved_by_trusted(it):
             lib.log(f"#{it['number']} は承認者以外が approved を付けたのでスキップします")
             continue
         return it
@@ -278,6 +292,8 @@ def mark_failed(number: int, message: str) -> None:
 # ---------------------------------------------------------------- 新規開発
 def develop_one(default: str) -> bool:
     """1件処理したら True。処理対象がない・予算切れなら False。"""
+    if lib.pr_limit_reached():
+        return False
     ok, _, _ = lib.guard("developer", "reviewer")
     if not ok:
         return False
@@ -289,6 +305,7 @@ def develop_one(default: str) -> bool:
     lib.log(f"Issue #{n} に着手：{issue['title']}")
     lib.gh("issue", "edit", str(n), "--add-label", "agent:in-progress")
 
+    lib.git("fetch", "-q", "origin", default)  # 直前に自動マージされた変更も取り込む
     reset_to(f"origin/{default}")
     branch = f"agent/issue-{n}-{lib.now().strftime('%m%d%H%M')}"
     lib.git("checkout", "-q", "-B", branch)
@@ -319,12 +336,16 @@ def develop_one(default: str) -> bool:
     pr_url = lib.gh(*args, input=body).stdout.strip()
     lib.gh("issue", "edit", str(n), "--add-label", "agent:pr-open", "--remove-label", "agent:in-progress")
     lib.log(f"PRを作成しました：{pr_url}（{'レビュー待ち' if o.ready else 'ドラフト'}）")
+    if o.ready:
+        automerge.try_merge(int(pr_url.rstrip("/").split("/")[-1]), wait_for_mergeable=True)
     reset_to(f"origin/{default}")
     return True
 
 
 def develop() -> int:
     clear_stale_in_progress()
+    automerge.sweep()
+    automerge.approve_owner_issues()
     default = lib.default_branch()
     lib.git("fetch", "-q", "origin", default)
     for _ in range(int(CFG.get("issues_per_run", 1))):
@@ -394,6 +415,8 @@ def revise(number: int, sender: str) -> int:
                input=f"🔁 修正しました。\n\n{outcome_markdown(o)}")
         if o.ready and pr.get("isDraft"):
             lib.gh("pr", "ready", str(number), check=False)
+        if o.ready:
+            automerge.try_merge(number, wait_for_mergeable=True)
         return 0
     finally:
         lib.gh("pr", "edit", str(number), "--remove-label", "agent:revise", check=False)

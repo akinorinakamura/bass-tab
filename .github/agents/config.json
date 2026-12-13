@@ -17,6 +17,7 @@
 
   "pipeline": {
     "issues_per_run": 2,
+    "max_open_prs": 4,
     "max_review_rounds": 2,
     "test_command": "python -m pytest -q -m \"not slow\"",
     "test_timeout_min": 15,
@@ -33,6 +34,23 @@
   "proposals": {
     "per_run": 3,
     "max_open": 8
+  },
+
+  "auto_approve": {
+    "_readme": "エージェント自身が起票した提案・指摘のうち、条件に合うものを自動で approved にする。人間が立てたIssueや他人のIssueは対象外。",
+    "enabled": true,
+    "labels": ["proposal", "audit"],
+    "sizes": ["S", "M"],
+    "skip_severities": ["low"],
+    "max_per_day": 4,
+    "owner_issues": true
+  },
+
+  "auto_merge": {
+    "_readme": "Bが承認しテストも通ったエージェントのPRを自動でマージする。agent:hold を付けたPRはマージしない。",
+    "enabled": true,
+    "method": "squash",
+    "max_changed_lines": 600
   },
 
   "approvers": [],

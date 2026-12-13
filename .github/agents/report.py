@@ -78,8 +78,10 @@ def build_report(entries: list[dict], queue: dict, paused_manual: bool, repo: st
         "",
         "## 操作方法",
         "- **全停止**：このIssueに `agent:paused` ラベルを付ける（外すと再開）",
-        "- **実装を許可**：提案・指摘のIssueに `approved` ラベルを付ける",
+        "- **実装を許可**：提案・指摘のIssueに `approved` ラベルを付ける（小〜中規模の提案は1日の上限まで自動承認。止めたいIssueは `approved` を外すかクローズ）",
+        "- **指示を出す**：Issueを立てるだけで実装されます（実装させないメモには `no-agent`）",
         "- **PRの修正依頼**：PRにコメントを書いて `agent:revise` ラベルを付ける",
+        "- **自動マージを止める**：PRに `agent:hold` を付ける。マージ済みの変更はPR画面の Revert で戻せます",
         "- **失敗の再挑戦**：Issueを補足して `agent:failed` ラベルを外す",
         "",
         "<details><summary>キャリブレーション（予算の合わせ方）</summary>",
@@ -118,18 +120,40 @@ def collect_queue() -> dict:
         "prs": len(prs),
         "drafts": sum(1 for p in prs if p.get("isDraft")),
         "failed": count("--label", "agent:failed"),
+        "needs_human": len(lib.gh_json("pr", "list", "--state", "open", "--label", "agent:needs-human",
+                                       "--json", "number", "--limit", "50") or []),
     }
+
+
+def merged_last_24h() -> list[dict]:
+    prs = lib.gh_json("pr", "list", "--state", "merged", "--json", "number,title,mergedAt,headRefName",
+                      "--limit", "50") or []
+    since = lib.now() - dt.timedelta(hours=24)
+    out = []
+    for p in prs:
+        if not p["headRefName"].startswith("agent/") or not p.get("mergedAt"):
+            continue
+        t = dt.datetime.fromisoformat(p["mergedAt"].replace("Z", "+00:00"))
+        if t >= since:
+            out.append(p)
+    return out
 
 
 def daily_comment(summary: dict, queue: dict) -> str:
     st = summary["status"]
+    limit = int(lib.CONFIG["pipeline"].get("max_open_prs", 0) or 0)
     state = "🟢 稼働中" if summary["ok"] else "⏸ 停止中"
-    todo = queue["proposal"] + queue["audit"] + queue["prs"]
+    merged = queue.get("merged", [])
+    merged_md = "\n".join(f"  - #{p['number']} {p['title']}" for p in merged) or "  - なし"
     return (f"☀️ **デイリーレポート**（{lib.now().astimezone(lib.JST):%m/%d}）　{state}\n\n"
+            f"**この24時間にマージされた成果（{len(merged)}件）**\n{merged_md}\n\n"
+            f"- 人間の確認待ちのPR（agent:needs-human）：{queue.get('needs_human', 0)} 件\n"
             f"- 週の使用：${st['week']:.2f} / ${st['week_budget']:.2f}（{pct(st['week'], st['week_budget'])}）\n"
-            f"- あなたの確認待ち：**{todo} 件**（提案 {queue['proposal']}・指摘 {queue['audit']}・PR {queue['prs']}）\n"
+            f"- 未承認の提案 {queue['proposal']}・指摘 {queue['audit']}（size:L や low のもの）／開いているPR {queue['prs']}\n"
             f"- 実装待ちキュー：{queue['approved']} 件　／　24時間の失敗：{summary['fails_24h']} 件\n"
-            + ("\n⚠️ 実装待ちが0件です。提案を承認しないと開発エージェントの枠が余ります。" if queue["approved"] == 0 else ""))
+            + ("\n⚠️ 実装待ちが0件です。提案を承認しないと開発エージェントの枠が余ります。" if queue["approved"] == 0 else "")
+            + (f"\n⚠️ 未マージのPRが上限（{limit}件）に達しているため、新しい実装を止めています。PRを確認・マージしてください。"
+               if limit and queue["prs"] >= limit else ""))
 
 
 def main() -> int:
@@ -140,6 +164,7 @@ def main() -> int:
     number = lib.ensure_basics()
     entries, _ = lib.load_state()
     queue = collect_queue()
+    queue["merged"] = merged_last_24h() if a.daily else []
     body, summary = build_report(entries, queue, lib.control_paused(), lib.REPO)
     lib.gh("issue", "edit", str(number), "--body-file", "-", input=body)
     lib.log("操作パネルを更新しました")

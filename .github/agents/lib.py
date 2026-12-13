@@ -40,6 +40,9 @@ LABELS: dict[str, tuple[str, str]] = {
     "agent:failed": ("b60205", "エージェントが失敗。外すと再挑戦する"),
     "agent:revise": ("5319e7", "PRに付けると、PRのコメントを元にエージェントが修正する"),
     "agent:paused": ("000000", "操作パネルIssueに付けると全エージェントが停止する"),
+    "agent:hold": ("e99695", "PRに付けると自動マージしない"),
+    "agent:needs-human": ("f9d0c4", "自動マージの条件外。人間の確認待ち"),
+    "no-agent": ("cccccc", "あなたが立てたIssueのうち、エージェントに実装させないもの"),
     CONTROL_LABEL: ("ededed", "エージェント操作パネル"),
     "size:S": ("e6e6e6", "小さい変更"),
     "size:M": ("bfbfbf", "中くらいの変更"),
@@ -292,6 +295,51 @@ def ensure_basics() -> int:
     url = gh("issue", "create", "--title", CONTROL_TITLE, "--label", CONTROL_LABEL,
              "--body", "初期化中です。エージェントD（agent-report）が次回の実行で内容を更新します。").stdout.strip()
     return int(url.rstrip("/").split("/")[-1])
+
+
+# ---------------------------------------------------------------- PR数の上限と自動承認
+BOT_LOGINS = {"github-actions[bot]", "github-actions", "app/github-actions"}
+
+
+def open_agent_prs() -> list[dict]:
+    prs = gh_json("pr", "list", "--state", "open", "--json", "number,headRefName,isDraft",
+                  "--limit", "100") or []
+    return [p for p in prs if p["headRefName"].startswith("agent/")]
+
+
+def pr_limit_reached() -> bool:
+    limit = int(CONFIG["pipeline"].get("max_open_prs", 0) or 0)
+    if limit <= 0:
+        return False
+    n = len(open_agent_prs())
+    if n >= limit:
+        log(f"未マージのエージェントPRが {n} 件あるので、新しい実装は始めません（上限 {limit}）")
+        return True
+    return False
+
+
+def auto_approve_eligible(label: str, size: str, severity: str = "") -> bool:
+    aa = CONFIG.get("auto_approve") or {}
+    if not aa.get("enabled"):
+        return False
+    if label not in aa.get("labels", []):
+        return False
+    if size not in aa.get("sizes", []):
+        return False
+    if severity and severity.lower() in [s.lower() for s in aa.get("skip_severities", [])]:
+        return False
+    return True
+
+
+def auto_approvals_today(entries: list[dict], at: dt.datetime | None = None) -> int:
+    at = at or now()
+    since = at - dt.timedelta(hours=24)
+    return sum(1 for e in entries if e.get("kind") == "auto_approve" and parse_iso(e["ts"]) >= since)
+
+
+def auto_approve_left(entries: list[dict]) -> int:
+    aa = CONFIG.get("auto_approve") or {}
+    return max(0, int(aa.get("max_per_day", 0)) - auto_approvals_today(entries))
 
 
 # ---------------------------------------------------------------- Claude 実行
