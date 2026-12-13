@@ -14,3 +14,4 @@
 {"kind": "usage", "role": "reviewer", "cost": 0.0863695, "tokens": 18669, "turns": 2, "ok": true, "limit_hit": false, "subtype": "success", "ref": "issue#9", "run": "https://github.com/akinorinakamura/bass-tab/actions/runs/49061213115", "ts": "2026-12-13T03:24:50Z"}
 {"kind": "merge", "pr": 11, "title": "[agent] #9 弦番号とノートの型を統一して、fingering → export をつなぐ", "run": "https://github.com/akinorinakamura/bass-tab/actions/runs/49061213115", "ts": "2026-12-13T03:25:00Z"}
 {"kind": "usage", "role": "proposer", "cost": 0.0800224, "tokens": 15175, "turns": 3, "ok": true, "limit_hit": false, "subtype": "success", "ref": "propose", "run": "https://github.com/akinorinakamura/bass-tab/actions/runs/49082925211", "ts": "2026-12-13T07:40:05Z"}
+{"kind": "auto_approve", "issue": 14, "run": "https://github.com/akinorinakamura/bass-tab/actions/runs/49082925211", "ts": "2026-12-13T07:40:10Z"}
