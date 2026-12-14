@@ -4,6 +4,7 @@ from __future__ import annotations
 import contextlib
 import os
 import shutil
+import stat
 import struct
 import tempfile
 import wave
@@ -200,6 +201,14 @@ def write_output_atomic(
     try:
         with os.fdopen(fd, "w", encoding="utf-8") as f:
             f.write(text)
+        if os.name == "posix":
+            try:
+                mode = stat.S_IMODE(os.stat(target).st_mode)
+            except OSError:
+                umask = os.umask(0)
+                os.umask(umask)
+                mode = 0o666 & ~umask
+            os.chmod(tmp_name, mode)
         os.replace(tmp_name, target)
     except BaseException:
         try:
