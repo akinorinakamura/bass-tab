@@ -81,3 +81,22 @@ def test_bad_csv_rejected(tmp_path, forbidden, capsys, content):
 def test_output_same_as_notes_csv_rejected(notes_csv, forbidden):
     code = cli.main(["--from-notes", str(notes_csv), "--bpm", "100", "-o", str(notes_csv), "--force"])
     assert code == cli.EXIT_INVALID_INPUT
+
+
+def test_hard_passage_warning_on_stderr_not_in_tab(notes_csv, tmp_path, forbidden, monkeypatch, capsys):
+    from bass_tab.fingering import HardPassage
+
+    monkeypatch.setattr(cli, "find_hard_passages", lambda assignments: [HardPassage(5.0, "shift", 7)])
+    assert cli.main(["--from-notes", str(notes_csv), "--bpm", "120"]) == 0
+    loud = capsys.readouterr()
+    assert "弾きにくい" in loud.err and "1 件" in loud.err and "3" in loud.err  # 5秒 / 2秒 → 3小節目
+    assert "弾きにくい" not in loud.out
+    assert cli.main(["--from-notes", str(notes_csv), "--bpm", "120", "-q"]) == 0
+    quiet = capsys.readouterr()
+    assert "弾きにくい" not in quiet.err
+    assert quiet.out == loud.out
+
+
+def test_no_hard_passage_no_warning(notes_csv, forbidden, capsys):
+    assert cli.main(["--from-notes", str(notes_csv), "--bpm", "120"]) == 0
+    assert "弾きにくい" not in capsys.readouterr().err

@@ -70,3 +70,36 @@ def test_phrase_playability_within_limits(name):
     assert s.total_movement <= lim["total"]
     assert s.max_movement <= lim["max"]
     assert s.position_shifts <= lim["shifts"]
+
+
+# --- find_hard_passages ---
+from bass_tab.fingering import HardPassage, find_hard_passages  # noqa: E402
+
+
+def test_hard_passages_empty_and_single():
+    assert find_hard_passages([]) == []
+    assert find_hard_passages([a(40, 4, 5, 0.0)]) == []
+
+
+def test_hard_passages_shift_boundary():
+    at = [a(40, 4, 2, 0.0), a(45, 4, 7, 1.0)]  # 移動 5 = 閾値ちょうど
+    assert find_hard_passages(at) == []
+    over = [a(40, 4, 2, 0.0), a(46, 4, 8, 1.0)]  # 移動 6
+    assert find_hard_passages(over) == [HardPassage(start=1.0, kind="shift", amount=6)]
+
+
+def test_hard_passages_open_string_not_counted_as_shift():
+    notes = [a(40, 4, 12, 0.0), a(33, 3, 0, 1.0), a(41, 4, 13, 2.0)]
+    assert find_hard_passages(notes) == []
+
+
+def test_hard_passages_chord_span_over_limit():
+    ok = [a(40, 4, 1, 0.0), a(45, 3, 5, 0.0)]  # 幅 4 = 上限ちょうど
+    assert find_hard_passages(ok) == []
+    wide = [a(40, 4, 1, 0.0), a(46, 3, 7, 0.0)]  # 幅 6
+    assert find_hard_passages(wide) == [HardPassage(start=0.0, kind="span", amount=6)]
+
+
+def test_hard_passages_custom_thresholds():
+    notes = [a(40, 4, 2, 0.0), a(45, 4, 7, 1.0)]
+    assert len(find_hard_passages(notes, shift_threshold=4)) == 1
