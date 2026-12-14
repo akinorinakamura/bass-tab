@@ -23,6 +23,7 @@ class Tempo:
     bpm: float
     offset: float = 0.0  # 最初のビートの時刻（秒）。検出失敗時は 0
     beats: tuple[float, ...] = ()  # 検出したビート時刻（秒）。検出失敗時は空
+    warning: str | None = None  # BPM検出に失敗して既定値にしたときの理由。成功時は None
 
 
 def detect_tempo(
@@ -30,7 +31,8 @@ def detect_tempo(
 ) -> Tempo:
     """WAV のBPMと最初のビート時刻・ビート列を推定する。
 
-    BPM の失敗・範囲外のときは警告を出して DEFAULT_BPM（オフセット0）を返す。
+    BPM の失敗・範囲外のときは DEFAULT_BPM（オフセット0）を返し、理由を ``Tempo.warning`` に入れる
+    （warnings.warn は使わない。表示は呼び出し側が行う）。
     ビート位置だけ取れなかったときは、BPM はそのままでオフセット0・ビート列なしにする。
     librosa は呼び出し時に初めて import する。
     """
@@ -41,13 +43,14 @@ def detect_tempo(
         tempo, beat_frames = librosa.beat.beat_track(y=y, sr=sr)
         bpm = float(tempo[0] if hasattr(tempo, "__len__") else tempo)
     except Exception as e:
-        warnings.warn(f"BPMを検出できませんでした（{e}）。{DEFAULT_BPM:g} を使います", stacklevel=2)
-        return Tempo(DEFAULT_BPM)
-    if not is_valid_bpm(bpm):
-        warnings.warn(
-            f"検出したBPM（{bpm:g}）が範囲外です。{DEFAULT_BPM:g} を使います", stacklevel=2
+        return Tempo(
+            DEFAULT_BPM, warning=f"BPMを検出できませんでした（{e}）。{DEFAULT_BPM:g} を使います"
         )
-        return Tempo(DEFAULT_BPM)
+    if not is_valid_bpm(bpm):
+        return Tempo(
+            DEFAULT_BPM,
+            warning=f"検出したBPM（{bpm:g}）が範囲外です。{DEFAULT_BPM:g} を使います",
+        )
     try:
         times = [float(t) for t in librosa.frames_to_time(beat_frames, sr=sr)]
         if not times or any(not math.isfinite(t) or t < 0 for t in times):
@@ -63,4 +66,7 @@ def detect_bpm(
     wav_path: str | os.PathLike[str], max_size_bytes: int = DEFAULT_MAX_SIZE_BYTES
 ) -> float:
     """WAV のBPMだけを返す（``detect_tempo`` の簡易版）。"""
-    return detect_tempo(wav_path, max_size_bytes=max_size_bytes).bpm
+    tempo = detect_tempo(wav_path, max_size_bytes=max_size_bytes)
+    if tempo.warning:
+        warnings.warn(tempo.warning, stacklevel=2)
+    return tempo.bpm
