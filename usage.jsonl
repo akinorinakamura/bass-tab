@@ -257,3 +257,4 @@
 {"kind": "merge", "pr": 119, "title": "[agent] #104 [指摘] Demucsのstdout出力がTAB出力に混ざる", "run": "https://github.com/akinorinakamura/bass-tab/actions/runs/49416636864", "ts": "2026-12-14T23:12:59Z"}
 {"kind": "usage", "role": "developer", "cost": 0.09413730000000001, "tokens": 17060, "turns": 9, "ok": true, "limit_hit": false, "subtype": "success", "ref": "issue#105", "run": "https://github.com/akinorinakamura/bass-tab/actions/runs/49416636864", "ts": "2026-12-14T23:13:23Z"}
 {"kind": "usage", "role": "reviewer", "cost": 0.0609474, "tokens": 12982, "turns": 3, "ok": true, "limit_hit": false, "subtype": "success", "ref": "issue#105", "run": "https://github.com/akinorinakamura/bass-tab/actions/runs/49416636864", "ts": "2026-12-14T23:13:36Z"}
+{"kind": "merge", "pr": 120, "title": "[agent] #105 [指摘] BPM検出が全曲を元のサンプルレートで読む", "run": "https://github.com/akinorinakamura/bass-tab/actions/runs/49416636864", "ts": "2026-12-14T23:13:49Z"}
