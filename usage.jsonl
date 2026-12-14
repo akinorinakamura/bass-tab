@@ -244,3 +244,4 @@
 {"kind": "merge", "pr": 115, "title": "[agent] #100 [指摘] TABの標準出力の失敗が未処理例外になる", "run": "https://github.com/akinorinakamura/bass-tab/actions/runs/49415055934", "ts": "2026-12-14T23:04:53Z"}
 {"kind": "usage", "role": "developer", "cost": 0.1039299, "tokens": 19688, "turns": 6, "ok": true, "limit_hit": false, "subtype": "success", "ref": "issue#101", "run": "https://github.com/akinorinakamura/bass-tab/actions/runs/49415592486", "ts": "2026-12-14T23:06:27Z"}
 {"kind": "usage", "role": "reviewer", "cost": 0.0653069, "tokens": 13901, "turns": 2, "ok": true, "limit_hit": false, "subtype": "success", "ref": "issue#101", "run": "https://github.com/akinorinakamura/bass-tab/actions/runs/49415592486", "ts": "2026-12-14T23:06:42Z"}
+{"kind": "merge", "pr": 116, "title": "[agent] #101 [提案] TAB出力に同じ音の連打の表記を追加", "run": "https://github.com/akinorinakamura/bass-tab/actions/runs/49415592486", "ts": "2026-12-14T23:06:57Z"}
