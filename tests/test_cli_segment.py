@@ -53,7 +53,7 @@ def seen(monkeypatch):
     monkeypatch.setattr(separate, "separate_bass", fake_separate)
     monkeypatch.setattr(cli, "detect_tempo", fake_detect)
     monkeypatch.setattr(
-        cli, "transcribe", lambda p, max_size_bytes=None, engine=None: [Note(start=0.0, duration=0.5, midi=33)]
+        cli, "transcribe", lambda p, max_size_bytes=None, engine=None, **kw: [Note(start=0.0, duration=0.5, midi=33)]
     )
     return record
 

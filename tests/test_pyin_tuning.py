@@ -38,7 +38,7 @@ def test_empty_or_few_frames_return_zero():
     assert estimate_tuning_cents([float("nan"), -1.0, 0.0] * 10) == 0.0
 
 
-def _run(monkeypatch, f0_hz):
+def _run(monkeypatch, f0_hz, notify=None):
     n = len(f0_hz)
     lib = types.SimpleNamespace()
     lib.note_to_hz = lambda n_: 30.0
@@ -48,16 +48,20 @@ def _run(monkeypatch, f0_hz):
     lib.feature = types.SimpleNamespace(rms=lambda **kw: np.ones((1, n)))
     lib.onset = types.SimpleNamespace(onset_detect=lambda **kw: np.array([]))
     monkeypatch.setitem(sys.modules, "librosa", lib)
-    return detect_notes(np.zeros(100), 22050)
+    return detect_notes(np.zeros(100), 22050, notify=notify)
 
 
 def test_detect_notes_rounds_with_correction(monkeypatch, capsys):
     # +30セントずれた E1（MIDI 28）。補正なしでも丸めは合うが、+40 なら補正なしだと 29 になる
-    notes, _ = _run(monkeypatch, [_hz(28.4)] * 20)
+    got = []
+    notes, _ = _run(monkeypatch, [_hz(28.4)] * 20, lambda m, warning=False: got.append((m, warning)))
     assert [n.midi for n in notes] == [28]
-    assert capsys.readouterr().err.count("警告") == 1
+    assert len(got) == 1 and got[0][1] is True and "警告" in got[0][0]
+    assert capsys.readouterr().err == ""  # ライブラリは直接出力しない
 
 
 def test_no_warning_for_small_shift(monkeypatch, capsys):
-    _run(monkeypatch, [_hz(28.1)] * 20)
+    got = []
+    _run(monkeypatch, [_hz(28.1)] * 20, lambda m, warning=False: got.append(m))
+    assert got == []
     assert capsys.readouterr().err == ""

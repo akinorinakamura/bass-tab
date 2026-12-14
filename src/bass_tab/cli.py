@@ -100,6 +100,19 @@ def _make_progress(quiet: bool):
     return progress
 
 
+def _make_notify(quiet: bool):
+    """検出処理からのメッセージを標準エラー出力に出す関数を返す。
+
+    情報メッセージは quiet のとき出さない。警告（warning=True）は quiet でも出す。
+    """
+
+    def notify(message: str, warning: bool = False) -> None:
+        if warning or not quiet:
+            print(message, file=sys.stderr)
+
+    return notify
+
+
 def main(argv: list[str] | None = None) -> int:
     # 区間の切り出しで作る一時ファイルは、成功・失敗とも with を抜ける時に削除される
     with contextlib.ExitStack() as stack:
@@ -195,6 +208,7 @@ def _run(argv: list[str] | None, stack: contextlib.ExitStack) -> int:
     # 音域フィルタで捨てられる前に補正する必要があるため、transcribe に渡す
     fold_kwargs = {"fold_octave": True} if args.fold_octave else {}
     progress = _make_progress(args.quiet)
+    fold_kwargs["notify"] = _make_notify(args.quiet)
     max_size = int(args.max_size_mb * 1024 * 1024)
     progress(PROGRESS_VALIDATE_START)
     output_path = None

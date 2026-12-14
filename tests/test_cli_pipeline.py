@@ -49,7 +49,7 @@ def mocks(monkeypatch):
         return real_export(*a, **kw)
 
     monkeypatch.setattr(separate, "separate_bass", fake_separate)
-    def fake_transcribe(p, max_size_bytes=None, engine=None):
+    def fake_transcribe(p, max_size_bytes=None, engine=None, **kw):
         calls["transcribe_max_size"] = max_size_bytes
         calls["engine"] = engine
         return [Note(start=0.0, duration=0.5, midi=33)]
@@ -69,7 +69,7 @@ def test_success_writes_tab_and_cleans_up(wav, tmp_path, tmp_root, mocks):
 
 
 def test_no_notes_warns_on_stderr_but_exits_0(wav, tmp_path, tmp_root, mocks, monkeypatch, capsys):
-    monkeypatch.setattr(cli, "transcribe", lambda p, max_size_bytes=None, engine=None: [])
+    monkeypatch.setattr(cli, "transcribe", lambda p, max_size_bytes=None, engine=None, **kw: [])
     out = tmp_path / "out.txt"
     assert cli.main([str(wav), "-o", str(out), "--quiet"]) == 0
     assert cli.WARNING_NO_NOTES in capsys.readouterr().err
@@ -156,6 +156,25 @@ def test_fold_octave_rescues_out_of_range_note(wav, tmp_path, tmp_root, monkeypa
     assert "オクターブ補正: 1 音" in err
     plain_tab, _ = _run_fold(wav, tmp_path, capsys)
     assert folded_tab != plain_tab  # 補正で救われた音の分だけ譜面が変わる
+
+
+def test_quiet_suppresses_fold_and_noise_messages(wav, tmp_path, tmp_root, monkeypatch, capsys):
+    _fake_basic_pitch(monkeypatch, LOW_EVENTS)
+    _, err = _run_fold(wav, tmp_path, capsys, "--fold-octave", "--quiet")
+    assert "オクターブ補正" not in err
+    assert "ノイズ除去" not in err
+
+
+def test_fold_and_noise_messages_shown_without_quiet(wav, tmp_path, tmp_root, monkeypatch, capsys):
+    _fake_basic_pitch(monkeypatch, LOW_EVENTS)
+    _, err = _run_fold(wav, tmp_path, capsys, "--fold-octave")
+    assert "ノイズ除去" in err
+
+
+def test_tuning_warning_shown_even_when_quiet(capsys):
+    cli._make_notify(True)("警告: テスト", warning=True)
+    cli._make_notify(True)("情報")
+    assert capsys.readouterr().err == "警告: テスト\n"
 
 
 def test_without_fold_octave_no_message(wav, tmp_path, tmp_root, monkeypatch, capsys):
@@ -327,7 +346,7 @@ def debug_mocks(monkeypatch):
         out.write_bytes(b"stem")
         return out
 
-    def fake_transcribe(p, max_size_bytes=None, raw_out=None, engine=None):
+    def fake_transcribe(p, max_size_bytes=None, raw_out=None, engine=None, **kw):
         if raw_out is not None:
             raw_out.append(RawNote(0.0, 0.5, 33, 0.8))
             raw_out.append(RawNote(0.0, 0.5, 90, 0.2))

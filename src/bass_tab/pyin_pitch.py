@@ -7,8 +7,7 @@ from __future__ import annotations
 
 import importlib
 import math
-import sys
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 
 from .audio_load import load_mono
 from .models import DEFAULT_MAX_FRET, Note
@@ -175,8 +174,11 @@ def detect_notes(
     min_duration: float = DEFAULT_MIN_DURATION,
     tuning: Sequence[int] | None = None,
     max_fret: int = DEFAULT_MAX_FRET,
+    notify: Callable[..., None] | None = None,
 ) -> tuple[list[Note], list[Note]]:
     """音声の配列から ``(音符, 短い断片を含む全ての音符)`` を取り出す。
+
+    チューニングずれの警告は ``notify(message, warning=True)`` に渡す（省略時は出力しない）。
 
     ``tuning`` を渡すと、探す音域をその開放弦と ``max_fret`` から決める。省略時は B0〜G4。
     """
@@ -203,8 +205,8 @@ def detect_notes(
         bool(voiced[i]) and gate[i] and not math.isnan(f0[i]) and f0[i] > 0 for i in range(n)
     ]
     cents = estimate_tuning_cents([float(f0[i]) for i in range(n) if usable[i]])
-    if abs(cents) >= TUNING_WARN_CENTS:
-        print(TUNING_WARNING.format(cents=cents), file=sys.stderr)
+    if abs(cents) >= TUNING_WARN_CENTS and notify is not None:
+        notify(TUNING_WARNING.format(cents=cents), warning=True)
     midis: list[int | None] = []
     for i in range(n):
         if usable[i]:
@@ -222,6 +224,7 @@ def transcribe_pyin(
     raw_out: list[RawNote] | None = None,
     tuning: Sequence[int] | None = None,
     max_fret: int = DEFAULT_MAX_FRET,
+    notify: Callable[..., None] | None = None,
 ) -> list[Note]:
     """WAV を pYIN で音符にする。``raw_out`` には短い断片を含む検出結果を追加する。"""
     try:
@@ -232,7 +235,7 @@ def transcribe_pyin(
         ) from None
     try:
         y, sr = load_mono(wav_path, SAMPLE_RATE)
-        notes, everything = detect_notes(y, sr, min_duration, tuning, max_fret)
+        notes, everything = detect_notes(y, sr, min_duration, tuning, max_fret, notify)
     except Exception as e:
         raise TranscriptionError(f"pYIN が失敗しました: {e}") from e
     if raw_out is not None:
