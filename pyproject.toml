@@ -7,7 +7,7 @@ dependencies = []
 
 [project.optional-dependencies]
 # 重いモデル群。CIには入れない（テストはモックで行う）
-ml = ["numpy<2", "demucs", "basic-pitch", "librosa", "music21", "PyGuitarPro"]
+ml = ["numpy<2", "demucs", "basic-pitch", "librosa", "pretty_midi"]
 
 [project.scripts]
 bass-tab = "bass_tab.cli:main"
