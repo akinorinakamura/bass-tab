@@ -7,6 +7,7 @@ import os
 import warnings
 from dataclasses import dataclass
 
+from .audio_load import SAMPLE_RATE
 from .audio_input import DEFAULT_MAX_SIZE_BYTES, validate_audio_path
 
 DEFAULT_BPM = 120.0
@@ -39,7 +40,7 @@ def detect_tempo(
     try:
         src = validate_audio_path(wav_path, max_size_bytes=max_size_bytes)
         librosa = importlib.import_module("librosa")
-        y, sr = librosa.load(str(src), sr=None, mono=True)
+        y, sr = librosa.load(str(src), sr=SAMPLE_RATE, mono=True)
         tempo, beat_frames = librosa.beat.beat_track(y=y, sr=sr)
         bpm = float(tempo[0] if hasattr(tempo, "__len__") else tempo)
     except Exception as e:

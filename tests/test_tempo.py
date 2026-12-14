@@ -80,3 +80,31 @@ def test_detect_tempo_offset_falls_back_to_zero(tmp_path, monkeypatch):
     assert (t.bpm, t.offset, t.beats) == (96.0, 0.0, ())
     sys.modules["librosa"].frames_to_time = lambda frames, sr=None: []
     assert detect_tempo(_wav(tmp_path)).offset == 0.0
+
+
+def test_loads_at_analysis_sample_rate_and_passes_it_on(tmp_path, monkeypatch):
+    from bass_tab.audio_load import SAMPLE_RATE
+    from bass_tab.tempo import detect_tempo
+
+    calls = {}
+
+    def load(p, sr=None, mono=True):
+        calls["load_sr"] = sr
+        return [0.0], SAMPLE_RATE
+
+    def beat_track(y, sr):
+        calls["beat_sr"] = sr
+        return 96.0, [1]
+
+    def frames_to_time(frames, sr=None):
+        calls["time_sr"] = sr
+        return [1.0]
+
+    mod = types.SimpleNamespace(
+        load=load,
+        beat=types.SimpleNamespace(beat_track=beat_track),
+        frames_to_time=frames_to_time,
+    )
+    monkeypatch.setitem(sys.modules, "librosa", mod)
+    detect_tempo(_wav(tmp_path))
+    assert calls == {"load_sr": 22050, "beat_sr": 22050, "time_sr": 22050}
