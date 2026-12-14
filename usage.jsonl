@@ -210,3 +210,4 @@
 {"kind": "refill", "mode": "propose", "created": 3, "run": "https://github.com/akinorinakamura/bass-tab/actions/runs/49339953552", "ts": "2026-12-14T16:51:16Z"}
 {"kind": "usage", "role": "developer", "cost": 0.20535489999999998, "tokens": 36178, "turns": 17, "ok": true, "limit_hit": false, "subtype": "success", "ref": "issue#94", "run": "https://github.com/akinorinakamura/bass-tab/actions/runs/49340212272", "ts": "2026-12-14T16:53:14Z"}
 {"kind": "usage", "role": "reviewer", "cost": 0.0725586, "tokens": 15669, "turns": 2, "ok": true, "limit_hit": false, "subtype": "success", "ref": "issue#94", "run": "https://github.com/akinorinakamura/bass-tab/actions/runs/49340212272", "ts": "2026-12-14T16:53:28Z"}
+{"kind": "merge", "pr": 97, "title": "[agent] #94 [提案] 処理結果の要約を標準エラーに表示", "run": "https://github.com/akinorinakamura/bass-tab/actions/runs/49340212272", "ts": "2026-12-14T16:53:42Z"}
