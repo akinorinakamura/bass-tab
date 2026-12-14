@@ -87,6 +87,17 @@ def to_text_tab(
         shift = -(min_step // steps_per_bar) * steps_per_bar
         placed = [(s + shift, a) for s, a in placed]
 
+    # 同じ(弦, 位置)に量子化された音は先の1音だけ残し、残りは黙って消さず割当不可欄に回す
+    occupied: set[tuple[int, int]] = set()
+    kept: list[tuple[int, Assignment]] = []
+    for s, a in placed:
+        if (a.string, s) in occupied:
+            skipped.append(a.note)
+        else:
+            occupied.add((a.string, s))
+            kept.append((s, a))
+    placed = kept
+
     total_steps = max((s for s, _ in placed), default=0) + 1
     n_bars = (total_steps + steps_per_bar - 1) // steps_per_bar
     digits = max((len(str(a.fret)) for _, a in placed), default=1)
