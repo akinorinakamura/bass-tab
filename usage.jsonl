@@ -130,3 +130,4 @@
 {"kind": "merge", "pr": 65, "title": "[agent] #40 [指摘] 同時発音が多いグループで運指探索が重くなる", "run": "https://github.com/akinorinakamura/bass-tab/actions/runs/49273853154", "ts": "2026-12-14T11:21:01Z"}
 {"kind": "usage", "role": "developer", "cost": 0.2111997, "tokens": 33522, "turns": 19, "ok": true, "limit_hit": false, "subtype": "success", "ref": "issue#41", "run": "https://github.com/akinorinakamura/bass-tab/actions/runs/49274577850", "ts": "2026-12-14T11:22:59Z"}
 {"kind": "usage", "role": "reviewer", "cost": 0.0725518, "tokens": 14873, "turns": 3, "ok": true, "limit_hit": false, "subtype": "success", "ref": "issue#41", "run": "https://github.com/akinorinakamura/bass-tab/actions/runs/49274577850", "ts": "2026-12-14T11:23:14Z"}
+{"kind": "merge", "pr": 66, "title": "[agent] #41 [提案] CLIで拍子（3/4・6/8など）を指定する", "run": "https://github.com/akinorinakamura/bass-tab/actions/runs/49274577850", "ts": "2026-12-14T11:23:28Z"}
