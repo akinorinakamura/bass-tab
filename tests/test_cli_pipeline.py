@@ -124,14 +124,6 @@ def test_invalid_manual_bpm(wav, tmp_root, mocks, capsys, bad):
     assert "エラー" in capsys.readouterr().err
 
 
-@pytest.mark.parametrize("bad", [0.0, 5000.0, float("nan")])
-def test_bad_detected_bpm_falls_back(wav, tmp_path, tmp_root, mocks, capsys, bad):
-    mocks["detected"] = bad
-    assert cli.main([str(wav), "-o", str(tmp_path / "o.txt")]) == 0
-    assert "警告" in capsys.readouterr().err
-    assert mocks["export_bpm"] == cli.DEFAULT_BPM
-
-
 def test_detected_offset_is_passed_to_export(wav, tmp_path, tmp_root, mocks):
     mocks["offset"] = 0.7
     assert cli.main([str(wav), "-o", str(tmp_path / "o.txt")]) == 0
@@ -183,6 +175,39 @@ def test_detect_bpm_exception_is_reported(wav, tmp_root, mocks, monkeypatch, cap
     assert cli.main([str(wav)]) != 0
     assert "エラー" in capsys.readouterr().err
     assert list(tmp_root.iterdir()) == []
+
+
+@pytest.mark.parametrize("tempo_value, error", [(0.0, None), (None, RuntimeError("x"))])
+def test_tempo_failure_warns_once_in_japanese(
+    wav, tmp_path, tmp_root, mocks, monkeypatch, capsys, tempo_value, error
+):
+    """librosa が例外 / 範囲外BPMのとき、実際の detect_tempo の結果を CLI が「警告:」で1回出し120で続行する。"""
+    import sys
+    import types
+    import warnings
+
+    from bass_tab import tempo as tempo_mod
+
+    def beat_track(y, sr):
+        if error:
+            raise error
+        return tempo_value, []
+
+    fake = types.SimpleNamespace(
+        load=lambda p, sr=None, mono=True: ([0.0], 8000),
+        beat=types.SimpleNamespace(beat_track=beat_track),
+    )
+    monkeypatch.setitem(sys.modules, "librosa", fake)
+    monkeypatch.setattr(cli, "detect_tempo", tempo_mod.detect_tempo)
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")  # PYTHONWARNINGS=ignore 相当
+        assert cli.main([str(wav), "-o", str(tmp_path / "o.txt")]) == 0
+    err = capsys.readouterr().err
+    bpm_warnings = [l for l in err.splitlines() if l.startswith("警告:") and "BPM" in l]
+    assert len(bpm_warnings) == 1
+    assert "120" in bpm_warnings[0]
+    assert "UserWarning" not in err
+    assert mocks["export_bpm"] == tempo_mod.DEFAULT_BPM
 
 
 # --- 合成音源を使った全体テスト ---
