@@ -6,6 +6,7 @@ import re
 import sys
 
 from . import __version__
+from .audio_load import clear_cache as clear_audio_cache
 from .activity import drop_notes_in_silence, find_silent_regions, measure_rms
 from .audio_input import (
     DEBUG_FILE_NAMES,
@@ -257,6 +258,7 @@ def _run(argv: list[str] | None, stack: contextlib.ExitStack) -> int:
                         f"警告: ベースの音量を測定できず、無音区間の除去を省略しました: {e}",
                         file=sys.stderr,
                     )
+                clear_audio_cache()  # ステムの波形は音量測定までで用済み
                 progress(PROGRESS_TRANSCRIBE_DONE)
             except OSError as e:
                 if debug_dir is None:

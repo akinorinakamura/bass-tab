@@ -10,6 +10,7 @@ import math
 import sys
 from collections.abc import Sequence
 
+from .audio_load import load_mono
 from .models import DEFAULT_MAX_FRET, Note
 from .transcribe import DEFAULT_MIN_DURATION, RawNote, TranscriptionError
 
@@ -230,7 +231,7 @@ def transcribe_pyin(
             "librosa が見つかりません。`pip install bass-tab[ml]` でインストールしてください。"
         ) from None
     try:
-        y, sr = librosa.load(str(wav_path), sr=SAMPLE_RATE, mono=True)
+        y, sr = load_mono(wav_path, SAMPLE_RATE)
         notes, everything = detect_notes(y, sr, min_duration, tuning, max_fret)
     except Exception as e:
         raise TranscriptionError(f"pYIN が失敗しました: {e}") from e
