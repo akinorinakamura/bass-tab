@@ -232,3 +232,4 @@
 {"kind": "merge", "pr": 111, "title": "[agent] #95 [提案] 保存したノートCSVからTABだけ再生成", "run": "https://github.com/akinorinakamura/bass-tab/actions/runs/49413469348", "ts": "2026-12-14T22:57:43Z"}
 {"kind": "usage", "role": "developer", "cost": 0.28165460000000003, "tokens": 42806, "turns": 30, "ok": true, "limit_hit": false, "subtype": "success", "ref": "issue#96", "run": "https://github.com/akinorinakamura/bass-tab/actions/runs/49414317260", "ts": "2026-12-14T22:59:48Z"}
 {"kind": "usage", "role": "reviewer", "cost": 0.0876413, "tokens": 17522, "turns": 3, "ok": true, "limit_hit": false, "subtype": "success", "ref": "issue#96", "run": "https://github.com/akinorinakamura/bass-tab/actions/runs/49414317260", "ts": "2026-12-14T23:00:07Z"}
+{"kind": "merge", "pr": 112, "title": "[agent] #96 [提案] 量子化の細かさ（--grid）を指定できる", "run": "https://github.com/akinorinakamura/bass-tab/actions/runs/49414317260", "ts": "2026-12-14T23:00:20Z"}
