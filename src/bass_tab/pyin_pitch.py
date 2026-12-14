@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import importlib
 import math
+import sys
 from collections.abc import Sequence
 
 from .models import DEFAULT_MAX_FRET, Note
@@ -24,6 +25,10 @@ GATE_PERCENTILE = 95.0  # 「ベースが鳴っているときの音量」とみ
 GATE_RATIO = 0.1  # 基準音量のこの割合未満のフレームは「ベースなし」
 SMOOTH_WINDOW = 3  # 音高の中央値フィルタの窓幅（フレーム。約35ms）
 MAX_FILL_GAP = 3  # 前後が同じ音程のとき、埋める無声の隙間の最大フレーム数
+TUNING_MIN_FRAMES = 10  # これ未満の有声フレームでは補正しない
+TUNING_MIN_CONSISTENCY = 0.5  # ずれの揃い具合（0〜1）がこれ未満なら補正しない
+TUNING_WARN_CENTS = 20.0  # |補正量| がこれ以上なら警告する
+TUNING_WARNING = "警告: 音源のチューニングが A=440Hz から {cents:+.0f} セントずれています。補正して音程を決めました"
 
 
 class LibrosaNotInstalledError(TranscriptionError):
@@ -40,6 +45,28 @@ def pyin_range_midi(
     if not tuning:
         return None
     return max(0, min(tuning) - RANGE_MARGIN), max(tuning) + max_fret + RANGE_MARGIN
+
+
+def estimate_tuning_cents(f0_hz_list: Sequence[float]) -> float:
+    """有声フレームの周波数から、A=440 基準のチューニングずれ（セント）を推定する（純粋関数）。
+
+    各周波数の「最も近い半音からのずれ」を円周上の角度として平均するので、±50セント付近でも
+    符号が飛ばない。結果は -50〜+50。フレームが ``TUNING_MIN_FRAMES`` 未満、または
+    ずれがばらついて信頼できないときは 0 を返す。
+    """
+    sin_sum = cos_sum = 0.0
+    count = 0
+    for hz in f0_hz_list:
+        if not (isinstance(hz, (int, float)) and math.isfinite(hz) and hz > 0):
+            continue
+        angle = 2 * math.pi * (69 + 12 * math.log2(hz / 440.0))  # 1半音で1周
+        sin_sum += math.sin(angle)
+        cos_sum += math.cos(angle)
+        count += 1
+    if count < TUNING_MIN_FRAMES or math.hypot(sin_sum, cos_sum) / count < TUNING_MIN_CONSISTENCY:
+        return 0.0
+    cents = math.atan2(sin_sum, cos_sum) / (2 * math.pi) * 100
+    return 50.0 if cents == -50.0 else cents
 
 
 def gate_mask(rms: Sequence[float], ratio: float = GATE_RATIO, percentile: float = GATE_PERCENTILE) -> list[bool]:
@@ -171,11 +198,16 @@ def detect_notes(
     rms = librosa.feature.rms(y=y, frame_length=RMS_FRAME_LENGTH, hop_length=HOP_LENGTH)[0]
     n = min(len(f0), len(rms))
     gate = gate_mask([float(v) for v in rms[:n]])
+    usable = [
+        bool(voiced[i]) and gate[i] and not math.isnan(f0[i]) and f0[i] > 0 for i in range(n)
+    ]
+    cents = estimate_tuning_cents([float(f0[i]) for i in range(n) if usable[i]])
+    if abs(cents) >= TUNING_WARN_CENTS:
+        print(TUNING_WARNING.format(cents=cents), file=sys.stderr)
     midis: list[int | None] = []
     for i in range(n):
-        hz = f0[i]
-        if voiced[i] and gate[i] and not math.isnan(hz) and hz > 0:
-            midis.append(int(round(float(librosa.hz_to_midi(hz)))))
+        if usable[i]:
+            midis.append(int(round(float(librosa.hz_to_midi(f0[i])) - cents / 100)))
         else:
             midis.append(None)
     onset_frames = librosa.onset.onset_detect(y=y, sr=sr, hop_length=HOP_LENGTH, backtrack=True)
