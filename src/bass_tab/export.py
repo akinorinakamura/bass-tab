@@ -126,6 +126,12 @@ def to_text_tab(
 
     out: list[str] = []
     for group in lines_of_bars:
+        # 小節番号行（1始まり）。各小節の先頭の列の上に置く。次の番号と重ならないよう小節幅に収める
+        number_line = " " * prefix
+        for b in group:
+            w = len(bar_texts[b][0])
+            number_line += str(b + 1)[: w - 1].ljust(w)
+        out.append(number_line.rstrip())
         for s in range(len(names)):
             out.append(names[s].ljust(prefix - 1) + "|" + "".join(bar_texts[b][s] for b in group))
         out.append("")
