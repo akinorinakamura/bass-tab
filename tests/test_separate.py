@@ -39,6 +39,29 @@ def fake_demucs(monkeypatch):
     return calls
 
 
+def test_demucs_stdout_is_redirected_to_stderr(tmp_path, monkeypatch, capsys):
+    """Demucs が print した内容は標準出力に出ず、標準エラーに回る。"""
+    wav = _make_wav(tmp_path / "song.wav")
+    work = tmp_path / "work"
+    work.mkdir()
+
+    def main(argv):
+        print("Selected model is a bag of 1 models.")
+        out = argv[argv.index("-o") + 1]
+        d = Path(out) / "htdemucs" / Path(argv[-1]).stem
+        d.mkdir(parents=True)
+        (d / "bass.wav").write_bytes(b"RIFF")
+
+    mod = types.ModuleType("demucs.separate")
+    mod.main = main
+    monkeypatch.setitem(sys.modules, "demucs", types.ModuleType("demucs"))
+    monkeypatch.setitem(sys.modules, "demucs.separate", mod)
+    separate_bass(wav, work)
+    captured = capsys.readouterr()
+    assert captured.out == ""
+    assert "Selected model" in captured.err
+
+
 def test_returns_existing_bass_stem(tmp_path, fake_demucs):
     wav = _make_wav(tmp_path / "song.wav")
     work = tmp_path / "work"
