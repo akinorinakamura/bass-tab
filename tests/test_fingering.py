@@ -153,3 +153,58 @@ def test_fold_uses_tuning_lowest():
 def test_fold_empty_tuning_raises():
     with pytest.raises(ValueError):
         fold_to_range([n(22)], tuning=())
+
+
+# --- 長尺の単音入力の計算量 ---
+
+
+def _melody(count):
+    """単音のベースライン（E1〜付近を行き来する合成列）。"""
+    pattern = [28, 33, 38, 43, 40, 35, 30, 45]
+    return [n(pattern[i % len(pattern)], start=i * 0.25, dur=0.2) for i in range(count)]
+
+
+def test_5000_single_notes_finish_quickly():
+    notes = _melody(5000)
+    t0 = time.perf_counter()
+    r = assign_fingering(notes)
+    assert time.perf_counter() - t0 < 5.0
+    assert len(r.assignments) == 5000
+    assert r.unplayable == []
+
+
+def test_work_scales_linearly_with_note_count(monkeypatch):
+    from bass_tab import fingering
+
+    def steps(count):
+        calls = 0
+        orig_cost = fingering._cost
+        orig_cands = fingering._candidates
+
+        def cost(*a, **k):
+            nonlocal calls
+            calls += 1
+            return orig_cost(*a, **k)
+
+        def cands(*a, **k):
+            nonlocal calls
+            calls += 1
+            return orig_cands(*a, **k)
+
+        monkeypatch.setattr(fingering, "_cost", cost)
+        monkeypatch.setattr(fingering, "_candidates", cands)
+        assign_fingering(_melody(count))
+        monkeypatch.setattr(fingering, "_cost", orig_cost)
+        monkeypatch.setattr(fingering, "_candidates", orig_cands)
+        return calls
+
+    small, large = steps(1000), steps(2000)
+    assert small > 0
+    assert large <= small * 2 + 10
+
+
+def test_long_input_result_is_deterministic_regression():
+    # 候補の近い音が続いても、移動の少ない弦が選ばれ続ける（結果を固定）
+    r = assign_fingering([n(45, 0.0), n(50, 1.0), n(45, 2.0), n(50, 3.0)])
+    assert [(a.string, a.fret) for a in r.assignments] == [(1, 2), (1, 7), (2, 7), (1, 7)]
+    assert assign_fingering(_melody(300)) == assign_fingering(_melody(300))
