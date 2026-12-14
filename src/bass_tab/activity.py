@@ -9,6 +9,7 @@ import importlib
 import os
 from collections.abc import Sequence
 
+from .audio_load import load_mono
 from .models import Note
 
 FRAME_LENGTH = 2048  # RMS を測る窓（サンプル数）
@@ -62,7 +63,12 @@ def drop_notes_in_silence(notes: Sequence[Note], regions: Sequence[Region]) -> l
 
 def measure_rms(wav_path: str | os.PathLike[str]) -> tuple[list[float], float]:
     """WAV の RMS 列と、1フレームの秒数を返す。librosa は呼び出し時に import する。"""
+    y, sr = load_mono(wav_path)
+    return rms_from_samples(y, sr)
+
+
+def rms_from_samples(y, sr: float) -> tuple[list[float], float]:
+    """読み込み済みの波形から RMS 列と1フレームの秒数を返す（ファイル I/O なし）。"""
     librosa = importlib.import_module("librosa")
-    y, sr = librosa.load(str(wav_path), sr=None, mono=True)
     rms = librosa.feature.rms(y=y, frame_length=FRAME_LENGTH, hop_length=HOP_LENGTH)[0]
     return [float(v) for v in rms], HOP_LENGTH / float(sr)
