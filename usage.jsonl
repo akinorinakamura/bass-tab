@@ -260,3 +260,4 @@
 {"kind": "merge", "pr": 120, "title": "[agent] #105 [指摘] BPM検出が全曲を元のサンプルレートで読む", "run": "https://github.com/akinorinakamura/bass-tab/actions/runs/49416636864", "ts": "2026-12-14T23:13:49Z"}
 {"kind": "usage", "role": "developer", "cost": 0.1051428, "tokens": 17101, "turns": 10, "ok": true, "limit_hit": false, "subtype": "success", "ref": "issue#106", "run": "https://github.com/akinorinakamura/bass-tab/actions/runs/49417178111", "ts": "2026-12-14T23:15:27Z"}
 {"kind": "usage", "role": "reviewer", "cost": 0.0521379, "tokens": 11219, "turns": 1, "ok": true, "limit_hit": false, "subtype": "success", "ref": "issue#106", "run": "https://github.com/akinorinakamura/bass-tab/actions/runs/49417178111", "ts": "2026-12-14T23:15:42Z"}
+{"kind": "merge", "pr": 121, "title": "[agent] #106 [指摘] 最後のビート以降の量子化が末尾の間隔に依存する", "run": "https://github.com/akinorinakamura/bass-tab/actions/runs/49417178111", "ts": "2026-12-14T23:15:55Z"}
