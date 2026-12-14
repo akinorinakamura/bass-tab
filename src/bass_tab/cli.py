@@ -20,7 +20,7 @@ from .audio_input import (
     write_output_atomic,
 )
 from .debug_output import format_summary, read_notes_csv, save_bass_wav, write_debug_files
-from .export import to_text_tab
+from .export import DEFAULT_GRID, GRIDS, to_text_tab
 from .fingering import assign_fingering
 from .models import STRING_COUNT_PRESETS, TUNING_PRESETS, parse_tuning, string_names_for
 from .separate import SeparationError, separated_bass
@@ -225,6 +225,13 @@ def _run(argv: list[str] | None, stack: contextlib.ExitStack) -> int:
         help="拍子（例: 3/4, 6/8）。分母は 1,2,4,8,16（既定: %(default)s。自動検出はしない）",
     )
     parser.add_argument(
+        "--grid",
+        type=int,
+        default=DEFAULT_GRID,
+        metavar="N",
+        help="量子化の細かさ（全音符の分割数: " + ", ".join(map(str, GRIDS)) + "。12 は3連系。既定: %(default)s）",
+    )
+    parser.add_argument(
         "--fold-octave",
         action="store_true",
         help="弾ける音域の外の音を1オクターブずつ動かして収める（低すぎる音は上げ、高すぎる音は下げる。既定: オフ）",
@@ -264,6 +271,9 @@ def _run(argv: list[str] | None, stack: contextlib.ExitStack) -> int:
         beats_per_bar, beat_unit = parse_time_signature(args.time_signature)
     except ValueError as e:
         print(f"エラー: --time-signature が不正です: {e}", file=sys.stderr)
+        return EXIT_INVALID_INPUT
+    if args.grid not in GRIDS:
+        print(f"エラー: --grid は {', '.join(map(str, GRIDS))} のどれかで指定してください", file=sys.stderr)
         return EXIT_INVALID_INPUT
     tuning = None  # None = 標準4弦（従来どおり）
     if args.strings is not None and args.tuning is not None:
@@ -367,6 +377,7 @@ def _run(argv: list[str] | None, stack: contextlib.ExitStack) -> int:
             beats_per_bar=beats_per_bar,
             beat_unit=beat_unit,
             bpm_auto=args.bpm is None,
+            grid=args.grid,
             **export_kwargs,
         )
         progress(PROGRESS_FINGERING_DONE)
