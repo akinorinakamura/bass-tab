@@ -207,3 +207,4 @@
 {"kind": "merge", "pr": 93, "title": "[agent] #90 [提案] テキストTABに音の長さ（持続）を表示", "run": "https://github.com/akinorinakamura/bass-tab/actions/runs/49339227574", "ts": "2026-12-14T16:49:59Z"}
 {"kind": "usage", "role": "proposer", "cost": 0.08298040000000001, "tokens": 14900, "turns": 3, "ok": true, "limit_hit": false, "subtype": "success", "ref": "propose", "run": "https://github.com/akinorinakamura/bass-tab/actions/runs/49339953552", "ts": "2026-12-14T16:51:07Z"}
 {"kind": "auto_approve", "issue": 94, "run": "https://github.com/akinorinakamura/bass-tab/actions/runs/49339953552", "ts": "2026-12-14T16:51:12Z"}
+{"kind": "refill", "mode": "propose", "created": 3, "run": "https://github.com/akinorinakamura/bass-tab/actions/runs/49339953552", "ts": "2026-12-14T16:51:16Z"}
