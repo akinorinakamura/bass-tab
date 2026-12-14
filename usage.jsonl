@@ -104,3 +104,4 @@
 {"kind": "refill", "mode": "propose", "created": 0, "run": "https://github.com/akinorinakamura/bass-tab/actions/runs/49158518450", "ts": "2026-12-13T20:16:54Z"}
 {"kind": "refill", "mode": "audit", "created": 0, "run": "https://github.com/akinorinakamura/bass-tab/actions/runs/49197422227", "ts": "2026-12-14T02:18:07Z"}
 {"kind": "refill", "mode": "propose", "created": 0, "run": "https://github.com/akinorinakamura/bass-tab/actions/runs/49242957518", "ts": "2026-12-14T08:19:25Z"}
+{"kind": "usage", "role": "developer", "cost": 0.0927086, "tokens": 18127, "turns": 8, "ok": true, "limit_hit": false, "subtype": "success", "ref": "issue#22", "run": "https://github.com/akinorinakamura/bass-tab/actions/runs/49271629499", "ts": "2026-12-14T11:06:07Z"}
