@@ -46,6 +46,11 @@ PROGRESS_FINGERING_DONE = "[5/6] 弦とフレットの割り当てが完了し�
 PROGRESS_OUTPUT_START = "[6/6] TAB譜を出力しています..."
 PROGRESS_OUTPUT_DONE = "[6/6] TAB譜の出力が完了しました"
 
+WARNING_NO_NOTES = (
+    "警告: ノートが1つも見つかりませんでした。空のTAB譜を出力します。"
+    "無音・音域外の音源、またはベースの分離に失敗した可能性があります"
+)
+
 
 def _positive_finite_float(text: str) -> float:
     """argparse の type 用。有限の正の数だけを受け付ける。"""
@@ -264,6 +269,10 @@ def _run(argv: list[str] | None, stack: contextlib.ExitStack) -> int:
     except Exception as e:
         print(f"エラー: 音源の処理中に予期しない問題が起きました: {e}", file=sys.stderr)
         return EXIT_UNEXPECTED
+
+    if not notes:
+        # 終了コードは 0 のまま（TABは出力する）。気づけるように警告だけ出す
+        print(WARNING_NO_NOTES, file=sys.stderr)
 
     try:
         bpm = args.bpm

@@ -68,6 +68,19 @@ def test_success_writes_tab_and_cleans_up(wav, tmp_path, tmp_root, mocks):
     assert list(tmp_root.iterdir()) == []
 
 
+def test_no_notes_warns_on_stderr_but_exits_0(wav, tmp_path, tmp_root, mocks, monkeypatch, capsys):
+    monkeypatch.setattr(cli, "transcribe", lambda p, max_size_bytes=None, engine=None: [])
+    out = tmp_path / "out.txt"
+    assert cli.main([str(wav), "-o", str(out), "--quiet"]) == 0
+    assert cli.WARNING_NO_NOTES in capsys.readouterr().err
+    assert out.exists()
+
+
+def test_notes_present_no_empty_warning(wav, tmp_root, mocks, capsys):
+    assert cli.main([str(wav)]) == 0
+    assert "ノートが1つも" not in capsys.readouterr().err
+
+
 def test_size_limit_passed_to_bpm_and_stem_not_limited(wav, tmp_root, mocks):
     assert cli.main([str(wav), "--max-size-mb", "500"]) == 0
     assert mocks["detect_max_size"] == 500 * 1024 * 1024
