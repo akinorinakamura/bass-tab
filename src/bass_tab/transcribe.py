@@ -120,7 +120,8 @@ def clean_notes(
     tuning = tuple(tuning)
     if not tuning:
         raise ValueError("tuning が空です")
-    kept = filter_notes(notes, min(tuning), max(tuning) + max_fret, min_duration)
+    # 断片を結合してから最小長を判定するため、まず音域だけで絞る
+    kept = filter_notes(notes, min(tuning), max(tuning) + max_fret, 0.0)
     merged: list[Note] = []
     last_by_midi: dict[int, int] = {}  # 音程 -> merged 内の添字
     for n in kept:
@@ -133,7 +134,7 @@ def clean_notes(
                 continue
         last_by_midi[n.midi] = len(merged)
         merged.append(n)
-    return sorted(merged, key=lambda n: (n.start, n.midi))
+    return filter_notes(merged, min(tuning), max(tuning) + max_fret, min_duration)
 
 
 def _fold(notes: list[Note], tuning: tuple[int, ...], max_fret: int, enabled: bool) -> list[Note]:
