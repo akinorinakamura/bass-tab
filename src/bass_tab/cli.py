@@ -121,6 +121,11 @@ def main(argv: list[str] | None = None) -> int:
         default="4/4",
         help="拍子（例: 3/4, 6/8）。分母は 1,2,4,8,16（既定: %(default)s。自動検出はしない）",
     )
+    parser.add_argument(
+        "--fold-octave",
+        action="store_true",
+        help="弾ける音域の外の音を1オクターブずつ動かして収める（低すぎる音は上げ、高すぎる音は下げる。既定: オフ）",
+    )
     parser.add_argument("--quiet", "-q", action="store_true", help="進捗表示を出さない")
     parser.add_argument("--version", action="version", version=__version__)
     args = parser.parse_args(argv)
@@ -149,6 +154,8 @@ def main(argv: list[str] | None = None) -> int:
             print(f"エラー: --tuning が不正です: {e}", file=sys.stderr)
             return EXIT_INVALID_INPUT
     tuning_kwargs = {} if tuning is None else {"tuning": tuning}
+    # 音域フィルタで捨てられる前に補正する必要があるため、transcribe に渡す
+    fold_kwargs = {"fold_octave": True} if args.fold_octave else {}
     progress = _make_progress(args.quiet)
     max_size = int(args.max_size_mb * 1024 * 1024)
     progress(PROGRESS_VALIDATE_START)
@@ -180,7 +187,7 @@ def main(argv: list[str] | None = None) -> int:
                 # 分離ステムは自前の出力（入力より大きくなりうる）なのでサイズ上限は掛けない
                 if debug_dir is None:
                     notes = transcribe(
-                        bass_wav, max_size_bytes=sys.maxsize, engine=args.engine, **tuning_kwargs
+                        bass_wav, max_size_bytes=sys.maxsize, engine=args.engine, **tuning_kwargs, **fold_kwargs
                     )
                 else:
                     save_bass_wav(debug_dir, bass_wav)  # 一時ディレクトリが消える前に退避
@@ -190,6 +197,7 @@ def main(argv: list[str] | None = None) -> int:
                         raw_out=raw_notes,
                         engine=args.engine,
                         **tuning_kwargs,
+                        **fold_kwargs,
                     )
                 try:
                     rms, hop_seconds = measure_rms(bass_wav)

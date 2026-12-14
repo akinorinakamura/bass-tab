@@ -6,7 +6,7 @@
 
 from __future__ import annotations
 
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 
 from bass_tab.models import DEFAULT_MAX_FRET, STANDARD_TUNING, Assignment, Note
 
@@ -61,6 +61,34 @@ def playability_stats(assignments: list[Assignment]) -> PlayabilityStats:
         position_shifts=sum(1 for m in moves if m > POSITION_SHIFT_THRESHOLD),
         open_ratio=open_count / len(ordered),
     )
+
+
+def fold_to_range(
+    notes: list[Note],
+    tuning: tuple[int, ...] = STANDARD_TUNING,
+    max_fret: int = DEFAULT_MAX_FRET,
+) -> list[Note]:
+    """弾ける音域の外にある音を、1オクターブずつ動かして音域に収める（純粋関数）。
+
+    最低音は ``min(tuning)``、最高音は ``max(tuning) + max_fret``。
+    音域内の音はそのまま返し、補正した音も開始時刻・長さは保つ。
+    """
+    if not tuning:
+        raise ValueError("tuning が空です")
+    low = min(tuning)
+    high = max(tuning) + max_fret
+    out: list[Note] = []
+    for note in notes:
+        midi = note.midi
+        if midi < low:
+            midi += 12 * -((midi - low) // 12)  # 切り上げ
+        elif midi > high:
+            midi -= 12 * -((high - midi) // 12)
+        # 収まらない場合（音域が1オクターブ未満など）は元の音のまま残す
+        if midi != note.midi and low <= midi <= high:
+            note = replace(note, midi=midi)
+        out.append(note)
+    return out
 
 
 def _candidates(
