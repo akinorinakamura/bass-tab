@@ -215,3 +215,85 @@ def test_to_text_tab_first_line_is_header_and_body_unchanged():
     first, _, body = out.partition("\n")
     assert first == format_header(120)
     assert body.splitlines()[0].strip() == "1"  # 小節番号行以降は従来どおり
+
+
+# --- 音の長さ（持続） ---
+
+from bass_tab.export import quantize_note  # noqa: E402
+
+
+def _long(start, dur, string_idx, fret, pitch=28):
+    return Assignment(Note(start, dur, pitch), 4 - string_idx, fret)
+
+
+def test_quantize_note_basic():
+    # bpm=120: 16分 = 0.125秒
+    assert quantize_note(0.0, 0.5, 120) == (0, 4)
+    assert quantize_note(0.25, 0.125, 120) == (2, 1)
+
+
+def test_quantize_note_zero_and_tiny_duration_is_one_column():
+    assert quantize_note(0.5, 0.0, 120) == (4, 1)
+    assert quantize_note(0.5, 0.01, 120) == (4, 1)
+    assert quantize_note(0.5, -1.0, 120) == (4, 1)
+
+
+def test_quantize_note_across_bar_line():
+    # 小節（16列=2秒）をまたぐ: 1.75秒から 0.5秒 → 列14から4列（列18まで）
+    assert quantize_note(1.75, 0.5, 120) == (14, 4)
+
+
+def test_quantize_note_uses_offset_and_beats():
+    assert quantize_note(1.0, 0.5, 120, offset=0.5) == (4, 4)
+    assert quantize_note(1.0, 1.0, 120, beat_times=[0.0, 0.6, 1.2, 1.8, 2.4]) == (7, 6)
+
+
+def test_quantize_note_rejects_bad_bpm():
+    import pytest
+
+    with pytest.raises(ValueError):
+        quantize_note(0, 1, 0)
+
+
+def test_duration_off_matches_default():
+    notes = [_long(0.0, 0.5, 0, 1), _long(1.0, 0.1, 1, 3)]
+    assert to_text_tab(notes, bpm=120) == to_text_tab(notes, bpm=120, show_duration=False)
+    assert "=" not in to_text_tab(notes, bpm=120)
+
+
+def test_duration_quarter_note_has_sustain_without_collision():
+    notes = [_long(0.0, 0.5, 0, 1), _long(0.5, 0.125, 0, 3)]
+    out = to_text_tab(notes, bpm=120, show_duration=True)
+    row = next(r for r in rows(out) if r.startswith("E"))
+    body = row.split("|", 1)[1]
+    assert body.startswith("1=" + "=" * 6)  # 4列 × 幅2
+    assert body[8:10] == "3-"
+
+
+def test_duration_sixteenth_note_unchanged():
+    notes = [_long(0.0, 0.125, 0, 1), _long(1.0, 0.05, 1, 3)]
+    assert to_text_tab(notes, bpm=120, show_duration=True) == to_text_tab(notes, bpm=120)
+
+
+def test_duration_stops_before_next_note_on_same_string():
+    notes = [_long(0.0, 2.0, 0, 1), _long(0.25, 0.125, 0, 5)]
+    out = to_text_tab(notes, bpm=120, show_duration=True)
+    body = next(r for r in rows(out) if r.startswith("E")).split("|", 1)[1]
+    assert body[:4] == "1==="  # 列0-1 は持続
+    assert body[4] == "5"
+
+
+def test_duration_other_string_does_not_limit():
+    notes = [_long(0.0, 0.5, 0, 1), _long(0.125, 0.125, 1, 3, 33)]
+    out = to_text_tab(notes, bpm=120, show_duration=True)
+    body = next(r for r in rows(out) if r.startswith("E")).split("|", 1)[1]
+    assert body[:8] == "1======="
+
+
+def test_duration_crosses_bar_line():
+    notes = [_long(1.75, 0.5, 0, 1)]
+    out = to_text_tab(notes, bpm=120, show_duration=True, max_width=200)
+    body = next(r for r in rows(out) if r.startswith("E")).split("|", 1)[1]
+    bars = body.split("|")
+    assert bars[0].endswith("1===")
+    assert bars[1].startswith("=" * 4)
