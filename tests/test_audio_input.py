@@ -1,9 +1,15 @@
+import os
 import struct
 import wave
 
 import pytest
 
-from bass_tab.audio_input import InputValidationError, validate_audio_path, validate_output_path
+from bass_tab.audio_input import (
+    InputValidationError,
+    validate_audio_path,
+    validate_output_path,
+    write_output_atomic,
+)
 from bass_tab.cli import main
 
 
@@ -208,3 +214,37 @@ def test_cli_valid_input_passes_validation(tmp_path, capsys):
     # 検証は通り、次の段階（音源分離）に進む（CIにはDemucsが無いので分離で失敗する）
     assert main([str(p), "--output", str(tmp_path / "o.txt")]) != 2
     assert "未実装" not in capsys.readouterr().err
+
+
+def test_atomic_write_creates_and_overwrites(tmp_path):
+    out = tmp_path / "o.txt"
+    write_output_atomic(out, "a", force=False)
+    assert out.read_text(encoding="utf-8") == "a"
+    write_output_atomic(out, "b", force=True)
+    assert out.read_text(encoding="utf-8") == "b"
+    assert [p.name for p in tmp_path.iterdir()] == ["o.txt"]
+
+
+def test_atomic_write_rejects_symlink_swapped_in(tmp_path):
+    victim = tmp_path / "victim.txt"
+    victim.write_text("keep")
+    out = tmp_path / "o.txt"
+    out.symlink_to(victim)
+    with pytest.raises(InputValidationError):
+        write_output_atomic(out, "evil", force=True)
+    assert victim.read_text() == "keep"
+    assert sorted(p.name for p in tmp_path.iterdir()) == ["o.txt", "victim.txt"]
+
+
+def test_atomic_write_failure_keeps_existing_and_cleans_tmp(tmp_path, monkeypatch):
+    out = tmp_path / "o.txt"
+    out.write_text("old")
+
+    def boom(*a, **k):
+        raise OSError("disk full")
+
+    monkeypatch.setattr(os, "replace", boom)
+    with pytest.raises(OSError):
+        write_output_atomic(out, "new", force=True)
+    assert out.read_text() == "old"
+    assert [p.name for p in tmp_path.iterdir()] == ["o.txt"]
