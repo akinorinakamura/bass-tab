@@ -175,7 +175,7 @@ def transcribe(
     if engine == "pyin":
         from .pyin_pitch import transcribe_pyin
 
-        notes = _fold(transcribe_pyin(src, min_duration, raw_out), tuning, max_fret, fold_octave)
+        notes = _fold(transcribe_pyin(src, min_duration, raw_out, tuning, max_fret), tuning, max_fret, fold_octave)
         # 同じ高さの連打を結合しないよう、clean_notes ではなく音域・長さだけを絞る
         return filter_notes(notes, min(tuning), max(tuning) + max_fret, min_duration)
     try:

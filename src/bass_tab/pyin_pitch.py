@@ -9,7 +9,7 @@ import importlib
 import math
 from collections.abc import Sequence
 
-from .models import Note
+from .models import DEFAULT_MAX_FRET, Note
 from .transcribe import DEFAULT_MIN_DURATION, RawNote, TranscriptionError
 
 # 調整しやすいよう定数にしている
@@ -19,12 +19,25 @@ FMAX_NOTE = "G4"  # 検出する最高音
 PYIN_FRAME_LENGTH = 4096
 RMS_FRAME_LENGTH = 2048
 HOP_LENGTH = 256
+RANGE_MARGIN = 2  # チューニング由来の音域の外側に足す余裕（半音）
 GATE_PERCENTILE = 95.0  # 「ベースが鳴っているときの音量」とみなす百分位
 GATE_RATIO = 0.1  # 基準音量のこの割合未満のフレームは「ベースなし」
 
 
 class LibrosaNotInstalledError(TranscriptionError):
     """librosa が未導入。"""
+
+
+def pyin_range_midi(
+    tuning: Sequence[int] | None = None, max_fret: int = DEFAULT_MAX_FRET
+) -> tuple[int, int] | None:
+    """チューニングから pYIN で探す音域 ``(最低MIDI, 最高MIDI)`` を決める（純粋関数）。
+
+    最低弦の少し下〜最高弦+max_fret の少し上。``tuning`` 省略時は None（既定の B0〜G4 を使う）。
+    """
+    if not tuning:
+        return None
+    return max(0, min(tuning) - RANGE_MARGIN), max(tuning) + max_fret + RANGE_MARGIN
 
 
 def gate_mask(rms: Sequence[float], ratio: float = GATE_RATIO, percentile: float = GATE_PERCENTILE) -> list[bool]:
@@ -69,15 +82,25 @@ def detect_notes(
     y,
     sr: int,
     min_duration: float = DEFAULT_MIN_DURATION,
+    tuning: Sequence[int] | None = None,
+    max_fret: int = DEFAULT_MAX_FRET,
 ) -> tuple[list[Note], list[Note]]:
-    """音声の配列から ``(音符, 短い断片を含む全ての音符)`` を取り出す。"""
+    """音声の配列から ``(音符, 短い断片を含む全ての音符)`` を取り出す。
+
+    ``tuning`` を渡すと、探す音域をその開放弦と ``max_fret`` から決める。省略時は B0〜G4。
+    """
     librosa = importlib.import_module("librosa")
     import numpy as np
 
+    span = pyin_range_midi(tuning, max_fret)
+    if span is None:
+        fmin, fmax = librosa.note_to_hz(FMIN_NOTE), librosa.note_to_hz(FMAX_NOTE)
+    else:
+        fmin, fmax = librosa.midi_to_hz(span[0]), librosa.midi_to_hz(span[1])
     f0, voiced, _ = librosa.pyin(
         y,
-        fmin=librosa.note_to_hz(FMIN_NOTE),
-        fmax=librosa.note_to_hz(FMAX_NOTE),
+        fmin=fmin,
+        fmax=fmax,
         sr=sr,
         frame_length=PYIN_FRAME_LENGTH,
         hop_length=HOP_LENGTH,
@@ -100,6 +123,8 @@ def transcribe_pyin(
     wav_path,
     min_duration: float = DEFAULT_MIN_DURATION,
     raw_out: list[RawNote] | None = None,
+    tuning: Sequence[int] | None = None,
+    max_fret: int = DEFAULT_MAX_FRET,
 ) -> list[Note]:
     """WAV を pYIN で音符にする。``raw_out`` には短い断片を含む検出結果を追加する。"""
     try:
@@ -110,7 +135,7 @@ def transcribe_pyin(
         ) from None
     try:
         y, sr = librosa.load(str(wav_path), sr=SAMPLE_RATE, mono=True)
-        notes, everything = detect_notes(y, sr, min_duration)
+        notes, everything = detect_notes(y, sr, min_duration, tuning, max_fret)
     except Exception as e:
         raise TranscriptionError(f"pYIN が失敗しました: {e}") from e
     if raw_out is not None:
