@@ -105,6 +105,16 @@ def test_clean_merges_close_same_pitch():
     assert out[0].duration == pytest.approx(1.03)
 
 
+def test_clean_keeps_short_fragments_that_merge_long_enough():
+    out = clean_notes([Note(0, 0.03, 40), Note(0.04, 0.03, 40)])
+    assert len(out) == 1
+    assert out[0].duration == pytest.approx(0.07)
+
+
+def test_clean_drops_lone_short_note():
+    assert clean_notes([Note(0, 0.03, 40)]) == []
+
+
 def test_clean_does_not_merge_far_or_different_pitch():
     assert len(clean_notes([Note(0, 0.5, 40), Note(0.54, 0.5, 40)])) == 2
     assert len(clean_notes([Note(0, 0.5, 40), Note(0.5, 0.5, 41)])) == 2
