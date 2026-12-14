@@ -137,17 +137,58 @@ def test_trimmed_wav_removed_when_block_raises(wav10, tmp_root):
     assert list(tmp_root.iterdir()) == []
 
 
-def test_unsupported_format_is_validation_error(tmp_path, tmp_root):
+def _write_float_wav(p, bits=32, channels=1, rate=8000, seconds=2, extensible=False):
+    import struct
+    from array import array
+
+    n = rate * seconds
+    # 位置が分かるよう、フレーム番号に比例した値（0〜0.5）を入れる
+    vals = array("f" if bits == 32 else "d", [(i / n) * 0.5 for i in range(n) for _ in range(channels)])
+    data = vals.tobytes()
+    width = bits // 8
+    if extensible:
+        fmt = struct.pack("<HHIIHH", 0xFFFE, channels, rate, rate * channels * width, channels * width, bits)
+        fmt += struct.pack("<HHI", 22, bits, 0) + struct.pack("<H", 3) + b"\x00\x00\x00\x00\x10\x00\x80\x00\x00\xaa\x00\x38\x9b\x71"
+    else:
+        fmt = struct.pack("<HHIIHH", 3, channels, rate, rate * channels * width, channels * width, bits)
+    body = b"WAVE" + b"fmt " + struct.pack("<I", len(fmt)) + fmt + b"data" + struct.pack("<I", len(data)) + data
+    p.write_bytes(b"RIFF" + struct.pack("<I", len(body)) + body)
+
+
+@pytest.mark.parametrize("bits,channels,extensible", [(32, 1, False), (64, 1, False), (32, 2, False), (32, 1, True)])
+def test_trim_float_wav(tmp_path, tmp_root, bits, channels, extensible):
     p = tmp_path / "float.wav"
-    # IEEE float(形式コード3)のWAVは標準ライブラリ wave では読めない
+    _write_float_wav(p, bits=bits, channels=channels, extensible=extensible)
+    with trimmed_wav(p, 1, 1.5) as out:
+        with wave.open(str(out), "rb") as w:
+            assert w.getsampwidth() == 2
+            assert w.getnchannels() == channels
+            assert w.getframerate() == 8000
+            assert w.getnframes() == 4000
+            first = int.from_bytes(w.readframes(1)[:2], "little", signed=True)
+    assert first == pytest.approx(0.25 * 32767, abs=2)
+    assert list(tmp_root.iterdir()) == []
+
+
+def test_cli_start_end_with_float_wav(tmp_path, tmp_root, seen):
+    p = tmp_path / "float.wav"
+    _write_float_wav(p)
+    assert cli.main([str(p), "--start", "0.5", "--end", "1.5"]) == 0
+    ((_, length),) = seen["separate"]
+    assert length == pytest.approx(1.0, abs=0.01)
+    assert list(tmp_root.iterdir()) == []
+
+
+def test_unsupported_format_is_validation_error(tmp_path, tmp_root):
     import struct
 
-    fmt = struct.pack("<HHIIHH", 3, 1, 8000, 32000, 4, 32)
-    data = b"\x00" * 3200
+    p = tmp_path / "alaw.wav"
+    # A-law(形式コード6)は wave で読めない
+    fmt = struct.pack("<HHIIHH", 6, 1, 8000, 8000, 1, 8)
+    data = b"\x00" * 800
     body = b"WAVE" + b"fmt " + struct.pack("<I", 16) + fmt + b"data" + struct.pack("<I", len(data)) + data
     p.write_bytes(b"RIFF" + struct.pack("<I", len(body)) + body)
-    with pytest.raises(InputValidationError):
-        with trimmed_wav(p, 0, 0.1):
+    with pytest.raises(InputValidationError, match="対応: 16/24/32bit PCM"):
+        with trimmed_wav(p, 0, 0.05):
             pass
     assert list(tmp_root.iterdir()) == []
-    assert cli.main([str(p), "--start", "0", "--end", "0.1"]) == 2

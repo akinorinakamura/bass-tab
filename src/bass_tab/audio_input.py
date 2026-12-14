@@ -6,8 +6,10 @@ import os
 import shutil
 import stat
 import struct
+import sys
 import tempfile
 import wave
+from array import array
 from collections.abc import Iterator
 from pathlib import Path
 
@@ -113,8 +115,84 @@ def validate_notes_path(path: str | os.PathLike[str], max_size_bytes: int = DEFA
     return resolved
 
 
+_UNSUPPORTED_SEGMENT_MSG = (
+    "区間の切り出しに対応していないWAV形式です（対応: 16/24/32bit PCM、32/64bit float）: {detail}"
+)
+
+
+def _read_float_wav_info(path: str | os.PathLike[str]) -> tuple[int, int, int, int, int] | None:
+    """IEEE float のWAV（形式コード3、または EXTENSIBLE の float）なら
+    (チャンネル数, サンプルレート, ビット数, dataの開始位置, dataのバイト数) を返す。それ以外は None。"""
+    try:
+        with open(path, "rb") as f:
+            head = f.read(12)
+            if len(head) < 12 or head[:4] != b"RIFF" or head[8:12] != b"WAVE":
+                return None
+            fmt = None
+            while True:
+                hdr = f.read(8)
+                if len(hdr) < 8:
+                    return None
+                chunk_id = hdr[:4]
+                (size,) = struct.unpack("<I", hdr[4:])
+                if chunk_id == b"fmt ":
+                    fmt = f.read(min(size, 64))
+                    f.seek(size - len(fmt) + (size & 1), os.SEEK_CUR)
+                elif chunk_id == b"data":
+                    if fmt is None or len(fmt) < 16:
+                        return None
+                    code, channels, rate, _, _, bits = struct.unpack("<HHIIHH", fmt[:16])
+                    if code == 0xFFFE and len(fmt) >= 26:
+                        (code,) = struct.unpack("<H", fmt[24:26])
+                    if code != 3 or bits not in (32, 64) or channels < 1 or rate <= 0:
+                        return None
+                    start = f.tell()
+                    size = min(size, os.fstat(f.fileno()).st_size - start)
+                    return channels, rate, bits, start, size
+                else:
+                    f.seek(size + (size & 1), os.SEEK_CUR)
+    except (OSError, struct.error):
+        return None
+
+
+def _trim_float_wav(
+    info: tuple[int, int, int, int, int], src_path: str | os.PathLike[str], out_path: Path, start_s: float, end_s: float
+) -> None:
+    """float WAV の指定区間を 16bit PCM の WAV として書き出す。"""
+    channels, rate, bits, offset, size = info
+    frame = channels * (bits // 8)
+    total = size // frame
+    first = min(int(round(start_s * rate)), total)
+    last = min(int(round(end_s * rate)), total)
+    typecode = "f" if bits == 32 else "d"
+    with open(src_path, "rb") as src, wave.open(str(out_path), "wb") as dst:
+        dst.setnchannels(channels)
+        dst.setsampwidth(2)
+        dst.setframerate(rate)
+        src.seek(offset + first * frame)
+        remaining = last - first
+        while remaining > 0:
+            raw = src.read(min(remaining, 65536) * frame)
+            raw = raw[: len(raw) // frame * frame]
+            if not raw:
+                break
+            samples = array(typecode)
+            samples.frombytes(raw)
+            if sys.byteorder == "big":
+                samples.byteswap()
+            out = array("h", (int(max(-1.0, min(1.0, v)) * 32767) if v == v else 0 for v in samples))
+            if sys.byteorder == "big":
+                out.byteswap()
+            dst.writeframes(out.tobytes())
+            remaining -= len(raw) // frame
+
+
 def wav_duration_seconds(path: str | os.PathLike[str]) -> float:
-    """WAV の長さ（秒）。標準ライブラリ wave で読めない形式は InputValidationError。"""
+    """WAV の長さ（秒）。PCM は標準ライブラリ wave、float は自前で読む。読めない形式は InputValidationError。"""
+    info = _read_float_wav_info(path)
+    if info is not None:
+        channels, rate, bits, _, size = info
+        return size // (channels * (bits // 8)) / rate
     try:
         with wave.open(str(path), "rb") as w:
             rate = w.getframerate()
@@ -122,7 +200,7 @@ def wav_duration_seconds(path: str | os.PathLike[str]) -> float:
                 raise InputValidationError(f"WAVのサンプルレートが不正です: {path}")
             return w.getnframes() / rate
     except (wave.Error, EOFError) as e:
-        raise InputValidationError(f"区間の切り出しに対応していないWAV形式です: {e}") from None
+        raise InputValidationError(_UNSUPPORTED_SEGMENT_MSG.format(detail=e)) from None
     except OSError as e:
         raise InputValidationError(f"入力ファイルを読めません: {path} ({e})") from None
 
@@ -152,30 +230,38 @@ def trimmed_wav(
     tmp_dir = tempfile.mkdtemp(prefix="bass_tab_seg_")
     try:
         out_path = Path(tmp_dir) / "segment.wav"
+        float_info = _read_float_wav_info(path)
         try:
-            with wave.open(str(path), "rb") as src:
-                rate = src.getframerate()
-                first = min(int(round(start_s * rate)), src.getnframes())
-                last = min(int(round(end_s * rate)), src.getnframes())
-                src.setpos(first)
-                with wave.open(str(out_path), "wb") as dst:
-                    dst.setnchannels(src.getnchannels())
-                    dst.setsampwidth(src.getsampwidth())
-                    dst.setframerate(rate)
-                    remaining = last - first
-                    while remaining > 0:
-                        chunk = src.readframes(min(remaining, 65536))
-                        if not chunk:
-                            break
-                        dst.writeframes(chunk)
-                        remaining -= len(chunk) // (src.getnchannels() * src.getsampwidth())
+            if float_info is not None:
+                _trim_float_wav(float_info, path, out_path, start_s, end_s)
+            else:
+                _trim_pcm_wav(path, out_path, start_s, end_s)
         except (wave.Error, EOFError) as e:
-            raise InputValidationError(f"区間の切り出しに対応していないWAV形式です: {e}") from None
+            raise InputValidationError(_UNSUPPORTED_SEGMENT_MSG.format(detail=e)) from None
         except OSError as e:
             raise InputValidationError(f"区間の切り出しに失敗しました: {e}") from None
         yield out_path
     finally:
         shutil.rmtree(tmp_dir, ignore_errors=True)
+
+
+def _trim_pcm_wav(path: str | os.PathLike[str], out_path: Path, start_s: float, end_s: float) -> None:
+    with wave.open(str(path), "rb") as src:
+        rate = src.getframerate()
+        first = min(int(round(start_s * rate)), src.getnframes())
+        last = min(int(round(end_s * rate)), src.getnframes())
+        src.setpos(first)
+        with wave.open(str(out_path), "wb") as dst:
+            dst.setnchannels(src.getnchannels())
+            dst.setsampwidth(src.getsampwidth())
+            dst.setframerate(rate)
+            remaining = last - first
+            while remaining > 0:
+                chunk = src.readframes(min(remaining, 65536))
+                if not chunk:
+                    break
+                dst.writeframes(chunk)
+                remaining -= len(chunk) // (src.getnchannels() * src.getsampwidth())
 
 
 def validate_output_path(
