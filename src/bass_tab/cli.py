@@ -16,6 +16,7 @@ from .audio_input import (
 from .debug_output import save_bass_wav, write_debug_files
 from .export import to_text_tab
 from .fingering import assign_fingering
+from .models import STRING_COUNT_PRESETS, TUNING_PRESETS, parse_tuning, string_names_for
 from .separate import SeparationError, separated_bass
 from .tempo import DEFAULT_BPM, MAX_BPM, MIN_BPM, detect_tempo, is_valid_bpm
 from .transcribe import DEFAULT_ENGINE, ENGINES, TranscriptionError, transcribe
@@ -88,12 +89,39 @@ def main(argv: list[str] | None = None) -> int:
         default=DEFAULT_ENGINE,
         help="音程検出の方式（既定: %(default)s。単音の基音追跡。basic-pitch は従来の方式）",
     )
+    parser.add_argument(
+        "--strings",
+        type=int,
+        help=f"弦数のプリセット（{', '.join(map(str, STRING_COUNT_PRESETS))}）。5弦は B0 E1 A1 D2 G2",
+    )
+    parser.add_argument(
+        "--tuning",
+        help="開放弦を低い弦から音名のカンマ区切りで指定（例: B0,E1,A1,D2,G2）。"
+        f"プリセット名（{', '.join(TUNING_PRESETS)}）も可。省略時は標準4弦（E1,A1,D2,G2）",
+    )
     parser.add_argument("--quiet", "-q", action="store_true", help="進捗表示を出さない")
     parser.add_argument("--version", action="version", version=__version__)
     args = parser.parse_args(argv)
     if not args.input:
         parser.print_help()
         return 0
+    tuning = None  # None = 標準4弦（従来どおり）
+    if args.strings is not None and args.tuning is not None:
+        print("エラー: --strings と --tuning は同時に指定できません", file=sys.stderr)
+        return EXIT_INVALID_INPUT
+    if args.strings is not None:
+        if args.strings not in STRING_COUNT_PRESETS:
+            choices = ", ".join(map(str, STRING_COUNT_PRESETS))
+            print(f"エラー: --strings は {choices} のどれかで指定してください", file=sys.stderr)
+            return EXIT_INVALID_INPUT
+        tuning = STRING_COUNT_PRESETS[args.strings]
+    elif args.tuning is not None:
+        try:
+            tuning = parse_tuning(args.tuning)
+        except ValueError as e:
+            print(f"エラー: --tuning が不正です: {e}", file=sys.stderr)
+            return EXIT_INVALID_INPUT
+    tuning_kwargs = {} if tuning is None else {"tuning": tuning}
     progress = _make_progress(args.quiet)
     max_size = int(args.max_size_mb * 1024 * 1024)
     progress(PROGRESS_VALIDATE_START)
@@ -124,11 +152,17 @@ def main(argv: list[str] | None = None) -> int:
                 progress(PROGRESS_TRANSCRIBE_START)
                 # 分離ステムは自前の出力（入力より大きくなりうる）なのでサイズ上限は掛けない
                 if debug_dir is None:
-                    notes = transcribe(bass_wav, max_size_bytes=sys.maxsize, engine=args.engine)
+                    notes = transcribe(
+                        bass_wav, max_size_bytes=sys.maxsize, engine=args.engine, **tuning_kwargs
+                    )
                 else:
                     save_bass_wav(debug_dir, bass_wav)  # 一時ディレクトリが消える前に退避
                     notes = transcribe(
-                        bass_wav, max_size_bytes=sys.maxsize, raw_out=raw_notes, engine=args.engine
+                        bass_wav,
+                        max_size_bytes=sys.maxsize,
+                        raw_out=raw_notes,
+                        engine=args.engine,
+                        **tuning_kwargs,
                     )
                 try:
                     rms, hop_seconds = measure_rms(bass_wav)
@@ -174,9 +208,17 @@ def main(argv: list[str] | None = None) -> int:
                 bpm, offset, beats = DEFAULT_BPM, 0.0, []
             progress(PROGRESS_TEMPO_DONE)
         progress(PROGRESS_FINGERING_START)
-        result = assign_fingering(notes)
+        export_kwargs = {}
+        if tuning is not None:
+            export_kwargs["string_names"] = string_names_for(tuning)
+        result = assign_fingering(notes, **tuning_kwargs)
         tab = to_text_tab(
-            result.assignments, result.unplayable, bpm=bpm, offset=offset, beat_times=beats
+            result.assignments,
+            result.unplayable,
+            bpm=bpm,
+            offset=offset,
+            beat_times=beats,
+            **export_kwargs,
         )
         progress(PROGRESS_FINGERING_DONE)
     except Exception as e:
