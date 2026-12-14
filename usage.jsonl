@@ -213,3 +213,4 @@
 {"kind": "merge", "pr": 97, "title": "[agent] #94 [提案] 処理結果の要約を標準エラーに表示", "run": "https://github.com/akinorinakamura/bass-tab/actions/runs/49340212272", "ts": "2026-12-14T16:53:42Z"}
 {"kind": "usage", "role": "auditor", "cost": 0.37601919999999994, "tokens": 70049, "turns": 16, "ok": true, "limit_hit": false, "subtype": "success", "ref": "audit", "run": "https://github.com/akinorinakamura/bass-tab/actions/runs/49340731027", "ts": "2026-12-14T16:55:42Z"}
 {"kind": "refill", "mode": "audit", "created": 3, "run": "https://github.com/akinorinakamura/bass-tab/actions/runs/49340731027", "ts": "2026-12-14T16:55:47Z"}
+{"kind": "usage", "role": "proposer", "cost": 0.0643475, "tokens": 12380, "turns": 2, "ok": true, "limit_hit": false, "subtype": "success", "ref": "propose", "run": "https://github.com/akinorinakamura/bass-tab/actions/runs/49341185717", "ts": "2026-12-14T16:56:44Z"}
