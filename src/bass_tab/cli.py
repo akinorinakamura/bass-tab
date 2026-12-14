@@ -8,6 +8,7 @@ import sys
 from . import __version__
 from .activity import drop_notes_in_silence, find_silent_regions, measure_rms
 from .audio_input import (
+    DEBUG_FILE_NAMES,
     DEFAULT_MAX_SIZE_BYTES,
     InputValidationError,
     trimmed_wav,
@@ -203,6 +204,11 @@ def _run(argv: list[str] | None, stack: contextlib.ExitStack) -> int:
             output_path = validate_output_path(args.output, input_path=input_path, force=args.force)
         if args.debug_dir:
             debug_dir = validate_debug_dir(args.debug_dir, input_path=input_path, force=args.force)
+        if output_path is not None and debug_dir is not None:
+            if output_path.parent == debug_dir and output_path.name in DEBUG_FILE_NAMES:
+                raise InputValidationError(
+                    f"出力先がデバッグ用ファイルと同じパスです: {output_path}（別のファイル名にしてください）"
+                )
     except InputValidationError as e:
         print(f"エラー: {e}", file=sys.stderr)
         return EXIT_INVALID_INPUT

@@ -376,6 +376,27 @@ def test_debug_dir_must_not_be_a_file(wav, tmp_path, tmp_root, debug_mocks):
     assert cli.main([str(wav), "--debug-dir", str(f)]) == cli.EXIT_INVALID_INPUT
 
 
+@pytest.mark.parametrize("name", ["summary.txt", "bass.wav", "notes_raw.csv", "notes_clean.csv", "notes.mid"])
+@pytest.mark.parametrize("exists", [False, True])
+def test_output_colliding_with_debug_file_is_rejected(wav, tmp_path, tmp_root, debug_mocks, capsys, name, exists):
+    d = tmp_path / "dbg"
+    if exists:
+        d.mkdir()
+    rc = cli.main([str(wav), "-o", str(d / name), "--debug-dir", str(d), "--force"])
+    assert rc == cli.EXIT_INVALID_INPUT
+    if exists:  # dbg が無いときは、出力先の親が無い時点で別のメッセージで拒否される
+        assert "デバッグ用ファイル" in capsys.readouterr().err
+    assert not (d / name).exists()
+
+
+def test_output_with_other_name_in_debug_dir_is_allowed(wav, tmp_path, tmp_root, debug_mocks):
+    d = tmp_path / "dbg"
+    d.mkdir()
+    assert cli.main([str(wav), "-o", str(d / "tab.txt"), "--debug-dir", str(d)]) == 0
+    assert (d / "tab.txt").exists()
+    assert (d / "summary.txt").exists()
+
+
 @pytest.mark.slow
 def test_synthetic_wav_through_cli_with_real_models(bass_wav, tmp_path, capsys):
     """実際の Demucs・Basic Pitch を使う。正弦波なので結果は緩く確認する。"""
