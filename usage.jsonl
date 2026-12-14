@@ -238,3 +238,4 @@
 {"kind": "merge", "pr": 113, "title": "[agent] #98 [指摘] 区間指定がfloat形式のWAVで失敗する", "run": "https://github.com/akinorinakamura/bass-tab/actions/runs/49414317260", "ts": "2026-12-14T23:01:51Z"}
 {"kind": "usage", "role": "developer", "cost": 0.08439730000000001, "tokens": 14704, "turns": 8, "ok": true, "limit_hit": false, "subtype": "success", "ref": "issue#99", "run": "https://github.com/akinorinakamura/bass-tab/actions/runs/49415055934", "ts": "2026-12-14T23:03:21Z"}
 {"kind": "usage", "role": "reviewer", "cost": 0.0743857, "tokens": 14069, "turns": 5, "ok": true, "limit_hit": false, "subtype": "success", "ref": "issue#99", "run": "https://github.com/akinorinakamura/bass-tab/actions/runs/49415055934", "ts": "2026-12-14T23:03:37Z"}
+{"kind": "merge", "pr": 114, "title": "[agent] #99 [指摘] ml依存が実装と食い違っている", "run": "https://github.com/akinorinakamura/bass-tab/actions/runs/49415055934", "ts": "2026-12-14T23:03:49Z"}
