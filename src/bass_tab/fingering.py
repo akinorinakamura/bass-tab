@@ -14,6 +14,8 @@ from bass_tab.models import DEFAULT_MAX_FRET, STANDARD_TUNING, Assignment, Note
 CHORD_TOLERANCE = 0.02
 # 和音で押さえるフレット幅の上限（開放弦は除く）
 MAX_CHORD_SPAN = 4
+# 1グループで探索対象にする音数の上限（弦数に対する倍率）
+MAX_GROUP_CANDIDATES_PER_STRING = 2
 # これを超えるフレット移動を「ポジション移動」として数える
 POSITION_SHIFT_THRESHOLD = 5
 
@@ -99,6 +101,13 @@ def _assign_group(
     # 探索量は弦数で抑えられる（グループが大きくても爆発しない）。
     cands = [_candidates(n.midi, tuning, max_fret) for n in group]
     playable = [i for i, c in enumerate(cands) if c]
+    # 倍音や雑音で音が大量にあっても探索が重くならないよう、候補を絞る。
+    # 長い音（強い音の代わり）、同じ長さなら低い音を優先する。
+    # 絞り込みで外れた音は chosen に入らないので unplayable になる。
+    limit = MAX_GROUP_CANDIDATES_PER_STRING * len(tuning)
+    if len(playable) > limit:
+        ranked = sorted(playable, key=lambda i: (-group[i].duration, group[i].midi, i))
+        playable = sorted(ranked[:limit])
     best: list = [None]  # [(キー, {音のindex: (弦, フレット)})]
 
     def search(pos: int, used: frozenset, picked: dict) -> None:

@@ -70,6 +70,16 @@ def test_large_group_finishes_quickly():
     assert len({a.string for a in r.assignments}) == len(r.assignments)
 
 
+def test_thirty_note_group_is_fast_and_overflow_is_unplayable():
+    notes = [n(28 + i, dur=0.5 + i * 0.01) for i in range(30)]
+    t0 = time.time()
+    r = assign_fingering(notes)
+    assert time.time() - t0 < 1
+    assert len(r.assignments) + len(r.unplayable) == 30
+    assert len({a.string for a in r.assignments}) == len(r.assignments)
+    assert len(r.unplayable) >= 22  # 上限8音を超えた分は必ず unplayable
+
+
 def test_chord_span_limit_respected():
     r = assign_fingering([n(33 + 7), n(38 + 12), n(43 + 1)])
     fretted = [a.fret for a in r.assignments if a.fret > 0]
