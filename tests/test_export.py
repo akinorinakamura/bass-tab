@@ -145,3 +145,17 @@ def test_notes_before_first_beat_with_beat_times():
     notes = [TabNote(1.0, 28, 0, 1), TabNote(1.5, 28, 0, 2), TabNote(2.0, 28, 0, 3)]
     text = to_text_tab(notes, bpm=120, beat_times=beats, max_width=100000)
     assert _fret_cols(text) == [8, 12, 16]
+
+
+def test_same_string_same_column_collision_is_reported():
+    # 0.0秒 と 0.03秒 は同じ16分列に量子化される（同じ弦）
+    notes = [TabNote(0.0, 28, 0, 0), TabNote(0.03, 29, 0, 1)]
+    out = to_text_tab(notes)
+    assert "割当不可" in out
+    assert "0.03秒 MIDI 29" in out
+    assert rows(out)[3].startswith("E|0")
+
+
+def test_same_column_different_strings_not_collision():
+    out = to_text_tab([TabNote(0.0, 28, 0, 0), TabNote(0.03, 33, 1, 0)])
+    assert "割当不可" not in out
