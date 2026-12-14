@@ -393,3 +393,45 @@ def test_progress_precedes_error_on_failed_stage(wav, tmp_root, mocks, monkeypat
     lines = capsys.readouterr().err.splitlines()
     assert lines[-2] == cli.PROGRESS_TRANSCRIBE_START
     assert lines[-1].startswith("エラー: 音程検出に失敗しました")
+
+
+@pytest.mark.parametrize(
+    "text,expected",
+    [("4/4", (4, 4)), ("3/4", (3, 4)), ("6/8", (6, 8)), (" 7/16 ", (7, 16)), ("2/2", (2, 2))],
+)
+def test_parse_time_signature_valid(text, expected):
+    assert cli.parse_time_signature(text) == expected
+
+
+@pytest.mark.parametrize("text", ["abc", "0/4", "4/3", "4/", "/4", "", "4", "-3/4", "3/4/4", "100/4", "4/0"])
+def test_parse_time_signature_invalid(text):
+    with pytest.raises(ValueError):
+        cli.parse_time_signature(text)
+
+
+def _bar_widths(tab: str) -> list[int]:
+    line = next(ln for ln in tab.splitlines() if "|" in ln)
+    return [len(seg) for seg in line.split("|")[1:-1]]
+
+
+@pytest.mark.parametrize("sig", ["3/4", "6/8"])
+def test_time_signature_gives_12_column_bars(wav, tmp_root, mocks, capsys, sig):
+    assert cli.main([str(wav), "--time-signature", sig, "-q"]) == 0
+    widths = _bar_widths(capsys.readouterr().out)
+    # モックの音は1桁フレットなので、1列 = 2文字（数字＋余白）。1小節 = 12列 = 24文字
+    assert widths == [12 * 2]
+
+
+def test_default_time_signature_same_as_4_4(wav, tmp_root, mocks, capsys):
+    assert cli.main([str(wav), "-q"]) == 0
+    default = capsys.readouterr().out
+    assert cli.main([str(wav), "--time-signature", "4/4", "-q"]) == 0
+    assert capsys.readouterr().out == default
+
+
+@pytest.mark.parametrize("value", ["abc", "0/4", "4/3", "4/"])
+def test_invalid_time_signature_exits_2(wav, tmp_root, mocks, capsys, value):
+    assert cli.main([str(wav), "--time-signature", value]) == cli.EXIT_INVALID_INPUT
+    err = capsys.readouterr().err
+    assert "--time-signature" in err
+    assert "Traceback" not in err
