@@ -91,7 +91,7 @@ def cli_mocks(wav, tmp_path, monkeypatch):
         out.write_bytes(b"x")
         return out
 
-    def fake_transcribe(p, max_size_bytes=None, engine=None, tuning=STANDARD_TUNING):
+    def fake_transcribe(p, max_size_bytes=None, engine=None, tuning=STANDARD_TUNING, **kw):
         calls["tuning"] = tuning
         return [Note(0.0, 0.5, 23)]
 

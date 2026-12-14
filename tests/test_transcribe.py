@@ -30,8 +30,8 @@ def _make_wav(path):
     return path
 
 
-def _bp_transcribe(path):
-    return transcribe(path, engine="basic-pitch")
+def _bp_transcribe(path, **kwargs):
+    return transcribe(path, engine="basic-pitch", **kwargs)
 
 
 def _fake_basic_pitch(monkeypatch, events):
@@ -136,8 +136,16 @@ def test_clean_sorts_and_handles_empty():
 
 def test_transcribe_reports_removed_count(tmp_path, monkeypatch, capsys):
     _fake_basic_pitch(monkeypatch, [(0.0, 0.5, 40, 0.8, None), (1.0, 1.5, 100, 0.8, None)])
+    got = []
+    _bp_transcribe(_make_wav(tmp_path / "bass.wav"), notify=lambda m, warning=False: got.append(m))
+    assert len(got) == 1 and "1" in got[0]
+    assert capsys.readouterr().err == ""
+
+
+def test_transcribe_silent_without_notify(tmp_path, monkeypatch, capsys):
+    _fake_basic_pitch(monkeypatch, [(0.0, 0.5, 40, 0.8, None), (1.0, 1.5, 100, 0.8, None)])
     _bp_transcribe(_make_wav(tmp_path / "bass.wav"))
-    assert "1" in capsys.readouterr().err
+    assert capsys.readouterr().err == ""
 
 
 def test_transcribe_passes_bass_params_to_predict(tmp_path, monkeypatch):
