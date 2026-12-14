@@ -22,6 +22,8 @@ HOP_LENGTH = 256
 RANGE_MARGIN = 2  # チューニング由来の音域の外側に足す余裕（半音）
 GATE_PERCENTILE = 95.0  # 「ベースが鳴っているときの音量」とみなす百分位
 GATE_RATIO = 0.1  # 基準音量のこの割合未満のフレームは「ベースなし」
+SMOOTH_WINDOW = 3  # 音高の中央値フィルタの窓幅（フレーム。約35ms）
+MAX_FILL_GAP = 3  # 前後が同じ音程のとき、埋める無声の隙間の最大フレーム数
 
 
 class LibrosaNotInstalledError(TranscriptionError):
@@ -50,6 +52,67 @@ def gate_mask(rms: Sequence[float], ratio: float = GATE_RATIO, percentile: float
     if ordered[idx] <= 0:
         return [False] * len(rms)  # 全体が無音
     return [v >= threshold for v in rms]
+
+
+def smooth_midis(
+    midis: Sequence[int | None],
+    window: int = SMOOTH_WINDOW,
+    onset_frames: Sequence[int] = (),
+    max_gap: int = MAX_FILL_GAP,
+) -> list[int | None]:
+    """フレームごとの MIDI 列の1〜2フレームの揺れを均す（純粋関数）。
+
+    1. 音のあるフレームに、窓幅 ``window`` の中央値フィルタをかける。窓は ``window // 2`` 個ずつ前後を見る
+       （偶数は直前の奇数と同じ）。窓幅 3 なら1フレームの飛びが消え、2フレームの飛びは残る。
+       5 以上なら2フレームの飛びも消える。None のフレームは None のまま（音は付かない）。
+       オンセットのフレームから新しい区間が始まり、窓は区間をまたがない（同音連打が潰れない）。
+    2. 前後が同じ音程で、間の None が ``max_gap`` フレーム以下なら埋める。間にオンセットがあれば埋めない。
+    """
+    n = len(midis)
+    if n == 0:
+        return []
+    out: list[int | None] = list(midis)
+    onsets = {f for f in onset_frames if 0 <= f < n}
+    half = window // 2
+    if half >= 1:
+        lo_bound = 0  # 現在の区間の先頭
+        region_end = [0] * n  # 各フレームが属する区間の末尾（排他）
+        starts = [0] * n
+        for i in range(n):
+            if i in onsets:
+                lo_bound = i
+            starts[i] = lo_bound
+        end = n
+        for i in range(n - 1, -1, -1):
+            region_end[i] = end
+            if i in onsets:
+                end = i
+        for i in range(n):
+            if midis[i] is None:
+                continue
+            lo, hi = max(starts[i], i - half), min(region_end[i], i + half + 1)
+            vals = sorted(m for m in midis[lo:hi] if m is not None)
+            out[i] = vals[(len(vals) - 1) // 2]
+    # 短い無声の隙間を埋める
+    i = 0
+    while i < n:
+        if out[i] is not None:
+            i += 1
+            continue
+        j = i
+        while j < n and out[j] is None:
+            j += 1
+        if (
+            0 < i
+            and j < n
+            and j - i <= max_gap
+            and out[i - 1] == out[j]
+            and not any(f in onsets for f in range(i, j + 1))
+        ):
+            for k in range(i, j):
+                out[k] = out[j]
+        i = j
+    return out
 
 
 def segment_notes(
@@ -116,7 +179,8 @@ def detect_notes(
         else:
             midis.append(None)
     onset_frames = librosa.onset.onset_detect(y=y, sr=sr, hop_length=HOP_LENGTH, backtrack=True)
-    return segment_notes(midis, [int(f) for f in np.atleast_1d(onset_frames)], HOP_LENGTH / sr, min_duration)
+    onsets = [int(f) for f in np.atleast_1d(onset_frames)]
+    return segment_notes(smooth_midis(midis, onset_frames=onsets), onsets, HOP_LENGTH / sr, min_duration)
 
 
 def transcribe_pyin(
