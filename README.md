@@ -37,6 +37,7 @@ WAV を渡すと、ベースを分離して音程を検出し、テキストのT
 | `--end` | 処理を終える位置（秒） |
 | `--engine` | 音程検出の方式（`--help` で選択肢を確認できる） |
 | `--debug-dir` | 途中経過（bass.wav・ノートCSV・MIDI・summary.txt）を保存するディレクトリ |
+| `--from-notes` | `--debug-dir` が保存したノートCSV（`notes_clean.csv` 等）から、分離・検出を飛ばしてTABだけ作る。WAVとは同時に指定できず、`--bpm` が必須 |
 | `-q`, `--quiet` | 進捗表示を出さない |
 | `--max-size-mb` | 入力ファイルのサイズ上限（MB） |
 | `--version` | バージョンを表示する |

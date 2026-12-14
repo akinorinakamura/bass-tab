@@ -3,11 +3,12 @@ from __future__ import annotations
 
 import csv
 import importlib
+import math
 import shutil
 from collections.abc import Sequence
 from pathlib import Path
 
-from .audio_input import DEBUG_FILE_NAMES
+from .audio_input import DEBUG_FILE_NAMES, InputValidationError
 from .models import Note
 from .transcribe import RawNote
 
@@ -102,6 +103,38 @@ def write_notes_clean(path: Path, notes: Sequence[Note]) -> None:
             for n in notes
         ],
     )
+
+
+def read_notes_csv(path: Path) -> list[Note]:
+    """write_notes_raw / write_notes_clean が書いたノートCSVを読む。
+
+    必須の列は start, end, midi。不正な内容は InputValidationError（日本語メッセージ）。
+    """
+    try:
+        with open(path, encoding="utf-8", newline="") as f:
+            reader = csv.DictReader(f)
+            missing = [c for c in ("start", "end", "midi") if c not in (reader.fieldnames or [])]
+            if missing:
+                raise InputValidationError(f"ノートCSVに必要な列がありません: {', '.join(missing)}")
+            notes: list[Note] = []
+            for line_no, row in enumerate(reader, start=2):
+                try:
+                    start, end = float(row["start"]), float(row["end"])
+                    midi = int(row["midi"])
+                except (TypeError, ValueError):
+                    raise InputValidationError(f"ノートCSVの{line_no}行目の値を読めません") from None
+                if not (math.isfinite(start) and math.isfinite(end)):
+                    raise InputValidationError(f"ノートCSVの{line_no}行目の時刻が不正です")
+                if start < 0 or end < 0:
+                    raise InputValidationError(f"ノートCSVの{line_no}行目に負の時刻があります")
+                if end <= start:
+                    raise InputValidationError(f"ノートCSVの{line_no}行目で終了時刻が開始時刻以前です")
+                if not 0 <= midi <= 127:
+                    raise InputValidationError(f"ノートCSVの{line_no}行目のmidiが範囲外です: {midi}")
+                notes.append(Note(start=start, duration=end - start, midi=midi))
+    except (OSError, UnicodeDecodeError, csv.Error) as e:
+        raise InputValidationError(f"ノートCSVを読めません: {e}") from None
+    return sorted(notes, key=lambda n: (n.start, n.midi))
 
 
 def write_midi(path: Path, notes: Sequence[Note]) -> bool:
