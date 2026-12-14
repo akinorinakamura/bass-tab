@@ -1,5 +1,6 @@
 """コマンドラインの入口。検証 → 分離 → 音程検出 → 割り当て → TAB出力 をつなぐ。"""
 import argparse
+import contextlib
 import math
 import re
 import sys
@@ -9,6 +10,7 @@ from .activity import drop_notes_in_silence, find_silent_regions, measure_rms
 from .audio_input import (
     DEFAULT_MAX_SIZE_BYTES,
     InputValidationError,
+    trimmed_wav,
     validate_audio_path,
     validate_debug_dir,
     validate_output_path,
@@ -56,6 +58,17 @@ def _positive_finite_float(text: str) -> float:
     return value
 
 
+def _non_negative_finite_float(text: str) -> float:
+    """argparse の type 用。0 以上の有限の数だけを受け付ける。"""
+    try:
+        value = float(text)
+    except ValueError:
+        raise argparse.ArgumentTypeError(f"数値で指定してください: {text!r}") from None
+    if not math.isfinite(value) or value < 0:
+        raise argparse.ArgumentTypeError(f"0 以上の有限の数（秒）で指定してください: {text!r}")
+    return value
+
+
 def parse_time_signature(text: str) -> tuple[int, int]:
     """「3/4」形式の拍子を (拍数, 分母) にする。不正な値は ValueError。"""
     match = re.fullmatch(r"(\d{1,2})/(\d{1,2})", text.strip())
@@ -81,6 +94,12 @@ def _make_progress(quiet: bool):
 
 
 def main(argv: list[str] | None = None) -> int:
+    # 区間の切り出しで作る一時ファイルは、成功・失敗とも with を抜ける時に削除される
+    with contextlib.ExitStack() as stack:
+        return _run(argv, stack)
+
+
+def _run(argv: list[str] | None, stack: contextlib.ExitStack) -> int:
     parser = argparse.ArgumentParser(prog="bass-tab", description="WAV からベースのTAB譜を作る")
     parser.add_argument("input", nargs="?", help="入力のWAVファイル")
     parser.add_argument("--output", "-o", help="出力ファイルのパス（省略時は標準出力）")
@@ -125,6 +144,18 @@ def main(argv: list[str] | None = None) -> int:
         "--fold-octave",
         action="store_true",
         help="弾ける音域の外の音を1オクターブずつ動かして収める（低すぎる音は上げ、高すぎる音は下げる。既定: オフ）",
+    )
+    parser.add_argument(
+        "--start",
+        type=_non_negative_finite_float,
+        metavar="SEC",
+        help="処理を始める位置（秒）。省略時は曲の先頭。TABの時刻は、この位置を 0 として数える",
+    )
+    parser.add_argument(
+        "--end",
+        type=_non_negative_finite_float,
+        metavar="SEC",
+        help="処理を終える位置（秒）。省略時は曲の末尾",
     )
     parser.add_argument("--quiet", "-q", action="store_true", help="進捗表示を出さない")
     parser.add_argument("--version", action="version", version=__version__)
@@ -173,6 +204,13 @@ def main(argv: list[str] | None = None) -> int:
     if args.bpm is not None and not is_valid_bpm(args.bpm):
         print(f"エラー: --bpm は {MIN_BPM:g}〜{MAX_BPM:g} の範囲で指定してください", file=sys.stderr)
         return EXIT_INVALID_INPUT
+    work_input = args.input  # 区間指定があるときは、切り出した一時WAVに差し替える
+    if args.start is not None or args.end is not None:
+        try:
+            work_input = str(stack.enter_context(trimmed_wav(input_path, args.start, args.end)))
+        except InputValidationError as e:
+            print(f"エラー: --start / --end が不正です: {e}", file=sys.stderr)
+            return EXIT_INVALID_INPUT
     progress(PROGRESS_VALIDATE_DONE)
 
     raw_notes: list = []
@@ -180,7 +218,7 @@ def main(argv: list[str] | None = None) -> int:
     try:
         # 一時ファイルは with を抜ける時（成功・失敗とも）に削除される
         progress(PROGRESS_SEPARATE_START)
-        with separated_bass(args.input, max_size_bytes=max_size) as bass_wav:
+        with separated_bass(work_input, max_size_bytes=max_size) as bass_wav:
             progress(PROGRESS_SEPARATE_DONE)
             try:
                 progress(PROGRESS_TRANSCRIBE_START)
@@ -233,7 +271,7 @@ def main(argv: list[str] | None = None) -> int:
         beats: list[float] = []
         if bpm is None:
             progress(PROGRESS_TEMPO_START)
-            tempo = detect_tempo(args.input, max_size_bytes=max_size)
+            tempo = detect_tempo(work_input, max_size_bytes=max_size)
             bpm, offset, beats = tempo.bpm, tempo.offset, list(tempo.beats)
             if tempo.warning:
                 print(f"警告: {tempo.warning}", file=sys.stderr)

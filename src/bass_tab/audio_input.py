@@ -1,9 +1,13 @@
 """入力WAV・出力先パスの検証。"""
 from __future__ import annotations
 
+import contextlib
 import os
+import shutil
 import struct
 import tempfile
+import wave
+from collections.abc import Iterator
 from pathlib import Path
 
 # サイズ上限の既定値（バイト）。200MB
@@ -79,6 +83,71 @@ def validate_audio_path(path: str | os.PathLike[str], max_size_bytes: int = DEFA
     if not ok:
         raise InputValidationError(f"WAVファイルとして読めません（中身がWAVではありません）: {raw}")
     return resolved
+
+
+def wav_duration_seconds(path: str | os.PathLike[str]) -> float:
+    """WAV の長さ（秒）。標準ライブラリ wave で読めない形式は InputValidationError。"""
+    try:
+        with wave.open(str(path), "rb") as w:
+            rate = w.getframerate()
+            if rate <= 0:
+                raise InputValidationError(f"WAVのサンプルレートが不正です: {path}")
+            return w.getnframes() / rate
+    except (wave.Error, EOFError) as e:
+        raise InputValidationError(f"区間の切り出しに対応していないWAV形式です: {e}") from None
+    except OSError as e:
+        raise InputValidationError(f"入力ファイルを読めません: {path} ({e})") from None
+
+
+def check_segment(duration: float, start: float | None, end: float | None) -> tuple[float, float]:
+    """開始・終了秒を検証し、(開始, 終了) を返す。None は曲の先頭・末尾。"""
+    start_s = 0.0 if start is None else start
+    end_s = duration if end is None else end
+    if start_s < 0:
+        raise InputValidationError(f"開始位置は 0 秒以上にしてください: {start_s:g}")
+    if end_s > duration:
+        raise InputValidationError(f"終了位置が曲の長さ（{duration:.2f} 秒）を超えています: {end_s:g}")
+    if end_s <= start_s:
+        raise InputValidationError(f"終了位置は開始位置より後にしてください: {start_s:g}〜{end_s:g}")
+    return start_s, end_s
+
+
+@contextlib.contextmanager
+def trimmed_wav(
+    path: str | os.PathLike[str], start: float | None = None, end: float | None = None
+) -> Iterator[Path]:
+    """検証済みWAVの指定区間を一時WAVに切り出す。ブロックを抜けたら一時ファイルを削除する。
+
+    元のファイルは変更しない。切り出した WAV の先頭が 0 秒になる。
+    """
+    start_s, end_s = check_segment(wav_duration_seconds(path), start, end)
+    tmp_dir = tempfile.mkdtemp(prefix="bass_tab_seg_")
+    try:
+        out_path = Path(tmp_dir) / "segment.wav"
+        try:
+            with wave.open(str(path), "rb") as src:
+                rate = src.getframerate()
+                first = min(int(round(start_s * rate)), src.getnframes())
+                last = min(int(round(end_s * rate)), src.getnframes())
+                src.setpos(first)
+                with wave.open(str(out_path), "wb") as dst:
+                    dst.setnchannels(src.getnchannels())
+                    dst.setsampwidth(src.getsampwidth())
+                    dst.setframerate(rate)
+                    remaining = last - first
+                    while remaining > 0:
+                        chunk = src.readframes(min(remaining, 65536))
+                        if not chunk:
+                            break
+                        dst.writeframes(chunk)
+                        remaining -= len(chunk) // (src.getnchannels() * src.getsampwidth())
+        except (wave.Error, EOFError) as e:
+            raise InputValidationError(f"区間の切り出しに対応していないWAV形式です: {e}") from None
+        except OSError as e:
+            raise InputValidationError(f"区間の切り出しに失敗しました: {e}") from None
+        yield out_path
+    finally:
+        shutil.rmtree(tmp_dir, ignore_errors=True)
 
 
 def validate_output_path(
