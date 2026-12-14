@@ -12,7 +12,33 @@ def TabNote(start, pitch, string, fret):
 
 
 def rows(text):
-    return [l for l in text.splitlines() if l and not l.startswith("#")]
+    return [l for l in text.splitlines() if "|" in l and not l.startswith("#")]
+
+
+def number_lines(text):
+    return [l for l in text.splitlines() if l and "|" not in l and not l.startswith("#")]
+
+
+def test_bar_numbers_above_each_bar_start_per_line():
+    notes = [TabNote(i * 2.0, 28, 0, 1) for i in range(4)]
+    out = to_text_tab(notes, bpm=120, max_width=70)
+    nl = number_lines(out)
+    assert len(nl) == 2
+    bar_w = 16 * 2 + 1
+    assert nl[0].split() == ["1", "2"] and nl[1].split() == ["3", "4"]
+    assert nl[0].index("1") == 2 and nl[0].index("2") == 2 + bar_w
+    assert nl[1].index("3") == 2
+    assert all(len(l) <= 70 for l in out.splitlines())
+
+
+def test_bar_numbers_two_digits_do_not_overlap():
+    notes = [TabNote(i * 2.0, 28, 0, 1) for i in range(12)]
+    nl = number_lines(to_text_tab(notes, bpm=120, max_width=1000))
+    assert nl[0].split() == [str(i) for i in range(1, 13)]
+
+
+def test_bar_numbers_empty_has_one_bar():
+    assert number_lines(to_text_tab([])) == ["  1"]
 
 
 def test_four_rows_high_to_low():

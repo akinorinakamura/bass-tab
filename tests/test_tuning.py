@@ -105,7 +105,7 @@ def cli_mocks(wav, tmp_path, monkeypatch):
 def test_cli_five_string_shows_b_string_and_no_unplayable(wav, cli_mocks, capsys):
     assert cli.main([str(wav), "--tuning", "B0,E1,A1,D2,G2", "-q"]) == 0
     out = capsys.readouterr().out
-    lines = [ln for ln in out.splitlines() if ln]
+    lines = [ln for ln in out.splitlines() if "|" in ln]
     assert [ln[0] for ln in lines[:5]] == ["G", "D", "A", "E", "B"]
     assert lines[4].startswith("B|0")
     assert "割当不可" not in out
@@ -121,7 +121,7 @@ def test_cli_strings_preset(wav, cli_mocks, capsys):
 def test_cli_default_is_standard_four_strings(wav, cli_mocks, capsys):
     assert cli.main([str(wav), "-q"]) == 0
     out = capsys.readouterr().out
-    assert [ln[0] for ln in out.splitlines() if ln][:4] == ["G", "D", "A", "E"]
+    assert [ln[0] for ln in out.splitlines() if "|" in ln][:4] == ["G", "D", "A", "E"]
     assert "割当不可" in out  # B0 は標準4弦では弾けない（従来どおり）
 
 
