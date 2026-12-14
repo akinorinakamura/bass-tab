@@ -269,3 +269,4 @@
 {"kind": "usage", "role": "reviewer", "cost": 0.0759401, "tokens": 16231, "turns": 2, "ok": true, "limit_hit": false, "subtype": "success", "ref": "issue#108", "run": "https://github.com/akinorinakamura/bass-tab/actions/runs/49417596666", "ts": "2026-12-14T23:20:00Z"}
 {"kind": "merge", "pr": 123, "title": "[agent] #108 [提案] TABの弾きにくい箇所を警告として表示", "run": "https://github.com/akinorinakamura/bass-tab/actions/runs/49417596666", "ts": "2026-12-14T23:20:16Z"}
 {"kind": "usage", "role": "proposer", "cost": 0.0833603, "tokens": 16004, "turns": 3, "ok": true, "limit_hit": false, "subtype": "success", "ref": "propose", "run": "https://github.com/akinorinakamura/bass-tab/actions/runs/49418322031", "ts": "2026-12-14T23:21:16Z"}
+{"kind": "refill", "mode": "propose", "created": 3, "run": "https://github.com/akinorinakamura/bass-tab/actions/runs/49418322031", "ts": "2026-12-14T23:21:22Z"}
