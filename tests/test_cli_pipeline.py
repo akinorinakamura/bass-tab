@@ -692,3 +692,63 @@ def test_stdout_unencodable_exits_5_with_japanese_message(wav, tmp_root, mocks, 
     monkeypatch.setattr(cli.sys, "stdout", _FailingStdout(exc))
     assert cli.main([str(wav), "--quiet"]) == 5
     assert "文字コード" in capsys.readouterr().err
+
+
+def _forbid_separation(monkeypatch):
+    def boom(*a, **kw):
+        raise AssertionError("separate must not be called")
+
+    monkeypatch.setattr(separate, "separate_bass", boom)
+    monkeypatch.setattr(cli, "separated_bass", boom)
+
+
+def test_no_separate_skips_separation_and_transcribes_input(wav, tmp_path, tmp_root, monkeypatch):
+    seen = {}
+
+    def fake_transcribe(p, max_size_bytes=None, engine=None, **kw):
+        seen["path"] = p
+        return [Note(start=0.0, duration=0.5, midi=33)]
+
+    _forbid_separation(monkeypatch)
+    monkeypatch.setattr(cli, "transcribe", fake_transcribe)
+    monkeypatch.setattr(cli, "detect_tempo", lambda p, max_size_bytes=None: Tempo(100.0, 0.0))
+    out = tmp_path / "out.txt"
+    assert cli.main([str(wav), "--no-separate", "-o", str(out)]) == 0
+    assert Path(seen["path"]).resolve() == wav.resolve()
+    assert "|" in out.read_text(encoding="utf-8")
+    assert wav.exists()
+
+
+def test_no_separate_with_start_end(wav, tmp_path, tmp_root, mocks, monkeypatch):
+    _forbid_separation(monkeypatch)
+    seen = {}
+
+    def fake_transcribe(p, **kw):
+        seen["path"] = p
+        return [Note(start=0.0, duration=0.5, midi=33)]
+
+    monkeypatch.setattr(cli, "transcribe", fake_transcribe)
+    assert cli.main([str(wav), "--no-separate", "--start", "0", "--end", "0.05", "-o", str(tmp_path / "o.txt")]) == 0
+    assert Path(seen["path"]).resolve() != wav.resolve()  # 切り出した一時WAV
+    assert list(tmp_root.iterdir()) == []
+
+
+def test_no_separate_with_debug_dir_collision_still_rejected(wav, tmp_path, tmp_root, debug_mocks):
+    d = tmp_path / "dbg"
+    d.mkdir()
+    rc = cli.main([str(wav), "--no-separate", "-o", str(d / "bass.wav"), "--debug-dir", str(d), "--force"])
+    assert rc == cli.EXIT_INVALID_INPUT
+    assert not (d / "bass.wav").exists()
+
+
+def test_no_separate_with_debug_dir_saves_input_as_bass_wav(wav, tmp_path, tmp_root, debug_mocks):
+    d = tmp_path / "dbg"
+    assert cli.main([str(wav), "--no-separate", "--debug-dir", str(d), "-o", str(tmp_path / "o.txt")]) == 0
+    assert (d / "bass.wav").read_bytes() == wav.read_bytes()
+
+
+def test_no_separate_invalid_inputs_exit_nonzero(wav, tmp_path, tmp_root, mocks, capsys):
+    assert cli.main([str(tmp_path / "none.wav"), "--no-separate"]) == cli.EXIT_INVALID_INPUT
+    assert "エラー: 入力ファイルが見つかりません" in capsys.readouterr().err
+    assert cli.main([str(wav), "--no-separate", "--max-size-mb", "0.0001"]) == cli.EXIT_INVALID_INPUT
+    assert "エラー" in capsys.readouterr().err
