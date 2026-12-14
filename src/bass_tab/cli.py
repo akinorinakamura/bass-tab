@@ -18,7 +18,7 @@ from .audio_input import (
     validate_output_path,
     write_output_atomic,
 )
-from .debug_output import save_bass_wav, write_debug_files
+from .debug_output import format_summary, save_bass_wav, write_debug_files
 from .export import to_text_tab
 from .fingering import assign_fingering
 from .models import STRING_COUNT_PRESETS, TUNING_PRESETS, parse_tuning, string_names_for
@@ -343,6 +343,21 @@ def _run(argv: list[str] | None, stack: contextlib.ExitStack) -> int:
     else:
         print(tab)
     progress(PROGRESS_OUTPUT_DONE)
+    if not args.quiet:
+        midis = [a.note.midi for a in result.assignments]
+        strings = [a.string for a in result.assignments]
+        print(
+            format_summary(
+                note_count=len(notes),
+                unplayable_count=len(result.unplayable),
+                bpm=bpm,
+                bpm_auto=args.bpm is None,
+                lowest_midi=min(midis, default=None),
+                highest_midi=max(midis, default=None),
+                string_range=(min(strings), max(strings)) if strings else None,
+            ),
+            file=sys.stderr,
+        )
     return 0
 
 

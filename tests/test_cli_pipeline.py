@@ -506,7 +506,10 @@ def test_progress_goes_to_stderr_in_order(wav, tmp_root, mocks, capsys, monkeypa
         cli.PROGRESS_FINGERING_START, cli.PROGRESS_FINGERING_DONE,
         cli.PROGRESS_OUTPUT_START, cli.PROGRESS_OUTPUT_DONE,
     ]
-    assert err.splitlines() == expected
+    lines = err.splitlines()
+    # 要約は進捗の後に、最後に1回だけ出る
+    assert lines[: len(expected)] == expected
+    assert lines[len(expected)] == "--- 処理結果の要約 ---"
     assert "/6]" not in out
     assert "|" in out
 
@@ -584,3 +587,41 @@ def test_header_no_auto_note_with_manual_bpm_and_five_strings(wav, tmp_root, moc
     first = capsys.readouterr().out.splitlines()[0]
     assert first.startswith("# BPM: 90 /") and "自動検出" not in first
     assert "調弦: B0 E1 A1 D2 G2" in first
+
+
+# --- 処理結果の要約（標準エラー） ---
+from bass_tab.debug_output import SUMMARY_TITLE, format_summary
+
+
+def test_summary_printed_on_stderr_not_stdout(wav, tmp_root, mocks, capsys):
+    assert cli.main([str(wav)]) == 0
+    captured = capsys.readouterr()
+    assert SUMMARY_TITLE in captured.err
+    assert "ノート数: 1" in captured.err
+    assert "BPM: 100（自動検出）" in captured.err
+    assert "A1〜A1" in captured.err
+    assert "割り当てできなかったノート数: 0" in captured.err
+    assert SUMMARY_TITLE not in captured.out
+
+
+def test_summary_shows_manual_bpm(wav, tmp_root, mocks, capsys):
+    assert cli.main([str(wav), "--bpm", "90"]) == 0
+    assert "BPM: 90（手動指定）" in capsys.readouterr().err
+
+
+def test_quiet_has_no_summary(wav, tmp_root, mocks, capsys):
+    assert cli.main([str(wav), "--quiet"]) == 0
+    assert SUMMARY_TITLE not in capsys.readouterr().err
+
+
+def test_summary_does_not_change_tab_output(wav, tmp_path, tmp_root, mocks, capsys):
+    normal, quiet = tmp_path / "a.txt", tmp_path / "b.txt"
+    assert cli.main([str(wav), "-o", str(normal)]) == 0
+    assert cli.main([str(wav), "-o", str(quiet), "--quiet"]) == 0
+    assert normal.read_text(encoding="utf-8") == quiet.read_text(encoding="utf-8")
+
+
+def test_format_summary_handles_empty_input():
+    text = format_summary(note_count=0, unplayable_count=0, bpm=120.0, bpm_auto=False)
+    assert isinstance(text, str)
+    assert "ノート数: 0" in text

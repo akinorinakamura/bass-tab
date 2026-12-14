@@ -15,8 +15,53 @@ _NAMES = ("C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B")
 _HEADER = ["start", "end", "midi", "name", "amplitude"]
 
 
+# 要約の文言（標準エラーの要約と summary.txt で共有する）
+LABEL_BPM = "BPM"
+LABEL_NOTE_COUNT = "整理後のノート数"
+LABEL_UNPLAYABLE = "割り当てできなかったノート数"
+LABEL_RANGE = "音域（最低音〜最高音）"
+LABEL_STRINGS = "使った弦"
+BPM_AUTO = "自動検出"
+BPM_MANUAL = "手動指定"
+SUMMARY_TITLE = "--- 処理結果の要約 ---"
+SUMMARY_NONE = "なし"
+
+
 def note_name(midi: int) -> str:
     return f"{_NAMES[midi % 12]}{midi // 12 - 1}"
+
+
+def format_summary(
+    *,
+    note_count: int,
+    unplayable_count: int,
+    bpm: float,
+    bpm_auto: bool,
+    lowest_midi: int | None = None,
+    highest_midi: int | None = None,
+    string_range: tuple[int, int] | None = None,
+) -> str:
+    """処理結果の要約（標準エラー用）。ノートが0件でも例外にせず文字列を返す。"""
+    bpm_kind = BPM_AUTO if bpm_auto else BPM_MANUAL
+    if lowest_midi is None or highest_midi is None:
+        note_range = SUMMARY_NONE
+    else:
+        note_range = f"{note_name(lowest_midi)}〜{note_name(highest_midi)}"
+    if string_range is None:
+        strings = SUMMARY_NONE
+    else:
+        low, high = string_range
+        strings = f"{low}弦" if low == high else f"{low}〜{high}弦"
+    return "\n".join(
+        [
+            SUMMARY_TITLE,
+            f"{LABEL_NOTE_COUNT}: {note_count}",
+            f"{LABEL_UNPLAYABLE}: {unplayable_count}",
+            f"{LABEL_BPM}: {bpm:g}（{bpm_kind}）",
+            f"{LABEL_RANGE}: {note_range}",
+            f"{LABEL_STRINGS}: {strings}",
+        ]
+    )
 
 
 def count_overlapping_pairs(notes: Sequence[Note]) -> int:
@@ -108,12 +153,12 @@ def write_debug_files(
     write_notes_clean(debug_dir / "notes_clean.csv", notes)
     midi_saved = write_midi(debug_dir / "notes.mid", notes)
     lines = [
-        f"BPM: {bpm:g}",
+        f"{LABEL_BPM}: {bpm:g}",
         f"最初の拍の時刻（秒）: {offset:.3f}",
         f"生のノート数: {len(raw)}",
-        f"整理後のノート数: {len(notes)}",
+        f"{LABEL_NOTE_COUNT}: {len(notes)}",
         f"同時に鳴っているノートの組の数: {count_overlapping_pairs(notes)}",
-        f"割り当てできなかったノート数: {unplayable_count}",
+        f"{LABEL_UNPLAYABLE}: {unplayable_count}",
     ]
     if silent_regions:
         lines.append("ベースなしと判定した区間（秒）:")
