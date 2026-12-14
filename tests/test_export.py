@@ -366,3 +366,16 @@ def test_repeated_notes_without_sustain_are_separated():
     notes = [_long(0.0, 0.1, 0, 3), _long(0.125, 0.1, 0, 3)]
     row = _bass_row(to_text_tab(notes, bpm=120, show_duration=True))
     assert row.startswith("E|3-3-")
+
+
+def test_quantize_note_extrapolation_ignores_short_last_interval():
+    # 120BPM（0.5秒/拍）の規則的なビート列で、最後の間隔だけ極端に短い
+    beats = [0.0, 0.5, 1.0, 1.5, 2.0, 2.011]
+    # 最後のビート(2.011)の1拍後（2.511秒）は拍位置 6.0 → 列 24 付近
+    start, _ = quantize_note(2.511, 0.1, 120, beat_times=beats)
+    assert 23 <= start <= 25
+
+
+def test_quantize_note_extrapolation_unchanged_for_regular_beats():
+    beats = [0.0, 0.5, 1.0, 1.5]
+    assert quantize_note(2.0, 0.25, 120, beat_times=beats) == (16, 2)

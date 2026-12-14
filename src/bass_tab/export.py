@@ -14,6 +14,7 @@ from __future__ import annotations
 
 import bisect
 import math
+import statistics
 
 from bass_tab.models import STANDARD_STRING_NAMES, STANDARD_TUNING, Assignment, Note, midi_to_note_name
 
@@ -43,7 +44,9 @@ def _validate(bpm: float, beats_per_bar: int, beat_unit: int, max_width: int, gr
 def _beat_position(t: float, beats: list[float], bpm: float) -> float:
     """時刻 t（秒）を、最初のビートを 0 とする拍位置（4分音符単位）に変換する。"""
     if t >= beats[-1] or len(beats) == 1:
-        last_interval = (beats[-1] - beats[-2]) if len(beats) > 1 else 60.0 / bpm
+        # 末尾の間隔は揺れやすいので、全ビート間隔の中央値で外挿する
+        intervals = [b - a for a, b in zip(beats, beats[1:]) if b > a]
+        last_interval = statistics.median(intervals) if intervals else 60.0 / bpm
         return (len(beats) - 1) + (t - beats[-1]) / last_interval
     if t < beats[0]:
         return (t - beats[0]) * bpm / 60.0
