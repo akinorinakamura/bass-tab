@@ -3,6 +3,7 @@ import contextlib
 import importlib
 import os
 import shutil
+import sys
 import tempfile
 from collections.abc import Iterator
 from pathlib import Path
@@ -41,7 +42,9 @@ def separate_bass(
         ) from None
 
     try:
-        demucs_separate.main(["-n", MODEL_NAME, "--two-stems", "bass", "-o", str(out_dir), str(src)])
+        # Demucs は進捗を print で標準出力に出す。TAB出力と混ざらないよう標準エラーへ回す
+        with contextlib.redirect_stdout(sys.stderr):
+            demucs_separate.main(["-n", MODEL_NAME, "--two-stems", "bass", "-o", str(out_dir), str(src)])
     except SystemExit as e:
         # demucs は失敗時に sys.exit することがある
         if e.code not in (0, None):

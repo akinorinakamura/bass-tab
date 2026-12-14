@@ -4,6 +4,7 @@ from pathlib import Path
 import pytest
 
 from bass_tab import cli, separate
+from bass_tab.separate import separate_bass as real_separate_bass  # モック前の本物を保持
 from bass_tab.models import Note
 from bass_tab.tempo import Tempo
 
@@ -192,6 +193,29 @@ def test_fold_octave_silent_when_nothing_to_fix(wav, tmp_path, tmp_root, monkeyp
 def test_stdout_when_no_output(wav, tmp_root, mocks, capsys):
     assert cli.main([str(wav)]) == 0
     assert "|" in capsys.readouterr().out
+
+
+def test_demucs_prints_do_not_pollute_tab_stdout(wav, tmp_root, mocks, monkeypatch, capsys):
+    """実際の separate_bass 経由で Demucs が print しても、標準出力はTAB本文だけ。"""
+    import sys
+    import types
+
+    def main(argv):
+        print("Separated tracks will be stored in /tmp/x")
+        out = Path(argv[argv.index("-o") + 1])
+        d = out / "htdemucs" / Path(argv[-1]).stem
+        d.mkdir(parents=True)
+        (d / "bass.wav").write_bytes(b"x")
+
+    mod = types.ModuleType("demucs.separate")
+    mod.main = main
+    monkeypatch.setitem(sys.modules, "demucs", types.ModuleType("demucs"))
+    monkeypatch.setitem(sys.modules, "demucs.separate", mod)
+    monkeypatch.setattr(separate, "separate_bass", real_separate_bass)
+    assert cli.main([str(wav), "-q"]) == 0
+    out = capsys.readouterr().out
+    assert "Separated tracks" not in out
+    assert out.startswith("# BPM:")
 
 
 def test_manual_bpm_skips_detection(wav, tmp_path, tmp_root, mocks):
