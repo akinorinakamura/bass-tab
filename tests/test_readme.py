@@ -1,0 +1,62 @@
+"""README の使い方と cli.py の定義がずれていないことを確認する。"""
+
+import argparse
+import re
+from pathlib import Path
+from unittest import mock
+
+from bass_tab import cli
+
+README = (Path(__file__).resolve().parent.parent / "README.md").read_text(encoding="utf-8")
+
+
+def _option_strings() -> list[str]:
+    """cli.py の ArgumentParser に渡される全オプション名（--xxx と -x）を集める。"""
+    captured: list[argparse.ArgumentParser] = []
+    original = argparse.ArgumentParser.parse_args
+
+    def spy(self, *a, **k):
+        captured.append(self)
+        raise SystemExit(0)
+
+    with mock.patch.object(argparse.ArgumentParser, "parse_args", spy):
+        try:
+            cli.main([])
+        except SystemExit:
+            pass
+    assert original is not None
+    assert captured, "ArgumentParser を取得できませんでした"
+    names: list[str] = []
+    for action in captured[0]._actions:
+        names.extend(s for s in action.option_strings if s not in ("-h", "--help"))
+    return names
+
+
+def test_readme_has_usage_section():
+    assert "## 使い方" in README
+    assert "bass-tab input.wav -o out.txt" in README
+
+
+def test_all_cli_options_are_documented():
+    options = _option_strings()
+    assert "--bpm" in options and "--max-size-mb" in options
+    missing = [o for o in options if o not in README]
+    assert not missing, f"README に書かれていないオプション: {missing}"
+
+
+def test_exit_codes_are_documented():
+    codes = [
+        cli.EXIT_UNEXPECTED,
+        cli.EXIT_INVALID_INPUT,
+        cli.EXIT_SEPARATION_FAILED,
+        cli.EXIT_TRANSCRIPTION_FAILED,
+        cli.EXIT_OUTPUT_FAILED,
+    ]
+    assert codes == [1, 2, 3, 4, 5]
+    for code in codes:
+        assert re.search(rf"^\| {code} \|", README, re.MULTILINE), code
+
+
+def test_readme_states_privacy_notes():
+    assert "自分で用意した音源だけ" in README
+    assert "外部に送信しません" in README
