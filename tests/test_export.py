@@ -342,3 +342,27 @@ def test_grid_invalid_values():
 def test_grid_collision_not_silently_dropped():
     out = to_text_tab([_g(0.0), _g(0.1)], bpm=120, grid=8)
     assert "割当不可の音" in out
+
+
+def _bass_row(text):
+    return [l for l in rows(text)][3]  # 最低弦の行
+
+
+def test_repeated_same_fret_after_sustain_has_separator():
+    # 0秒から2列(0.25秒)持続 → 同じ弦・同じフレットが2列目に続く
+    notes = [_long(0.0, 0.25, 0, 3), _long(0.25, 0.125, 0, 3)]
+    row = _bass_row(to_text_tab(notes, bpm=120, show_duration=True))
+    assert row.startswith("E|3=" + "=-" + "3-")  # 持続の最後に区切り
+    assert "3=3" not in row
+
+
+def test_sustain_into_different_fret_unchanged():
+    notes = [_long(0.0, 0.25, 0, 3), _long(0.25, 0.125, 0, 5)]
+    row = _bass_row(to_text_tab(notes, bpm=120, show_duration=True))
+    assert row.startswith("E|3===5-")
+
+
+def test_repeated_notes_without_sustain_are_separated():
+    notes = [_long(0.0, 0.1, 0, 3), _long(0.125, 0.1, 0, 3)]
+    row = _bass_row(to_text_tab(notes, bpm=120, show_duration=True))
+    assert row.startswith("E|3-3-")
