@@ -14,12 +14,51 @@ from bass_tab.models import DEFAULT_MAX_FRET, STANDARD_TUNING, Assignment, Note
 CHORD_TOLERANCE = 0.02
 # 和音で押さえるフレット幅の上限（開放弦は除く）
 MAX_CHORD_SPAN = 4
+# これを超えるフレット移動を「ポジション移動」として数える
+POSITION_SHIFT_THRESHOLD = 5
 
 
 @dataclass
 class FingeringResult:
     assignments: list[Assignment] = field(default_factory=list)
     unplayable: list[Note] = field(default_factory=list)
+
+
+@dataclass(frozen=True)
+class PlayabilityStats:
+    total_movement: int = 0  # フレット移動量の合計
+    max_movement: int = 0  # 1回の移動の最大値
+    position_shifts: int = 0  # 移動が POSITION_SHIFT_THRESHOLD を超えた回数
+    open_ratio: float = 0.0  # 開放弦の割合（0.0〜1.0）
+
+
+def playability_stats(assignments: list[Assignment]) -> PlayabilityStats:
+    """割り当て結果の弾きやすさを測る（純粋関数）。
+
+    開始時刻順に並べ、開放弦を除いた押弦の音どうしのフレット差を移動量とする
+    （同時発音は平均フレットを1つの位置とみなす）。空入力でも例外にしない。
+    """
+    if not assignments:
+        return PlayabilityStats()
+    ordered = sorted(assignments, key=lambda a: (a.note.start, a.note.midi))
+    open_count = sum(1 for a in ordered if a.fret == 0)
+    positions: list[float] = []
+    i = 0
+    while i < len(ordered):
+        j = i + 1
+        while j < len(ordered) and ordered[j].note.start - ordered[i].note.start <= CHORD_TOLERANCE:
+            j += 1
+        fretted = [a.fret for a in ordered[i:j] if a.fret > 0]
+        if fretted:
+            positions.append(sum(fretted) / len(fretted))
+        i = j
+    moves = [abs(b - a) for a, b in zip(positions, positions[1:])]
+    return PlayabilityStats(
+        total_movement=round(sum(moves)),
+        max_movement=round(max(moves, default=0)),
+        position_shifts=sum(1 for m in moves if m > POSITION_SHIFT_THRESHOLD),
+        open_ratio=open_count / len(ordered),
+    )
 
 
 def _candidates(
