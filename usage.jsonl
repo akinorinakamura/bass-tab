@@ -165,3 +165,4 @@
 {"kind": "merge", "pr": 76, "title": "[agent] #74 [指摘] pYINの検出音域がチューニングに連動しない", "run": "https://github.com/akinorinakamura/bass-tab/actions/runs/49307982557", "ts": "2026-12-14T14:24:35Z"}
 {"kind": "usage", "role": "developer", "cost": 0.072674, "tokens": 15034, "turns": 4, "ok": true, "limit_hit": false, "subtype": "success", "ref": "issue#74", "run": "https://github.com/akinorinakamura/bass-tab/actions/runs/49307982557", "ts": "2026-12-14T14:24:53Z"}
 {"kind": "usage", "role": "proposer", "cost": 0.1455312, "tokens": 28388, "turns": 4, "ok": true, "limit_hit": false, "subtype": "success", "ref": "propose", "run": "https://github.com/akinorinakamura/bass-tab/actions/runs/49308574498", "ts": "2026-12-14T14:26:17Z"}
+{"kind": "auto_approve", "issue": 77, "run": "https://github.com/akinorinakamura/bass-tab/actions/runs/49308574498", "ts": "2026-12-14T14:26:23Z"}
