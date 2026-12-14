@@ -215,7 +215,7 @@ def _run(argv: list[str] | None, stack: contextlib.ExitStack) -> int:
     if args.bpm is not None and not is_valid_bpm(args.bpm):
         print(f"エラー: --bpm は {MIN_BPM:g}〜{MAX_BPM:g} の範囲で指定してください", file=sys.stderr)
         return EXIT_INVALID_INPUT
-    work_input = args.input  # 区間指定があるときは、切り出した一時WAVに差し替える
+    work_input = str(input_path)  # 検証済みの解決パス。区間指定があるときは、切り出した一時WAVに差し替える
     if args.start is not None or args.end is not None:
         try:
             work_input = str(stack.enter_context(trimmed_wav(input_path, args.start, args.end)))
