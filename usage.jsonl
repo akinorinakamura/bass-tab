@@ -250,3 +250,4 @@
 {"kind": "merge", "pr": 117, "title": "[agent] #102 [提案] 不正入力・境界値のCLI異常系テスト拡充", "run": "https://github.com/akinorinakamura/bass-tab/actions/runs/49415592486", "ts": "2026-12-14T23:08:10Z"}
 {"kind": "usage", "role": "developer", "cost": 0.13820990000000002, "tokens": 24438, "turns": 11, "ok": true, "limit_hit": false, "subtype": "success", "ref": "issue#103", "run": "https://github.com/akinorinakamura/bass-tab/actions/runs/49416196269", "ts": "2026-12-14T23:09:52Z"}
 {"kind": "usage", "role": "reviewer", "cost": 0.0635976, "tokens": 13156, "turns": 3, "ok": true, "limit_hit": false, "subtype": "success", "ref": "issue#103", "run": "https://github.com/akinorinakamura/bass-tab/actions/runs/49416196269", "ts": "2026-12-14T23:10:09Z"}
+{"kind": "merge", "pr": 118, "title": "[agent] #103 [提案] 実際の演奏に近い合成ベース音源での精度テスト", "run": "https://github.com/akinorinakamura/bass-tab/actions/runs/49416196269", "ts": "2026-12-14T23:10:23Z"}
