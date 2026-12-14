@@ -326,3 +326,45 @@ def test_max_size_mb_invalid_value_exits_2(value, capsys):
     err = capsys.readouterr().err
     assert "--max-size-mb" in err
     assert "Traceback" not in err
+
+
+def _stub_gate(monkeypatch):
+    """モックの bass.wav は本物のWAVではないので、音量ゲートの警告が出ないよう差し替える。"""
+    monkeypatch.setattr(cli, "measure_rms", lambda _: ([], 0.01))
+    monkeypatch.setattr(cli, "find_silent_regions", lambda *a, **kw: [])
+
+
+def test_progress_goes_to_stderr_in_order(wav, tmp_root, mocks, capsys, monkeypatch):
+    _stub_gate(monkeypatch)
+    assert cli.main([str(wav)]) == 0
+    out, err = capsys.readouterr()
+    expected = [
+        cli.PROGRESS_VALIDATE_START, cli.PROGRESS_VALIDATE_DONE,
+        cli.PROGRESS_SEPARATE_START, cli.PROGRESS_SEPARATE_DONE,
+        cli.PROGRESS_TRANSCRIBE_START, cli.PROGRESS_TRANSCRIBE_DONE,
+        cli.PROGRESS_TEMPO_START, cli.PROGRESS_TEMPO_DONE,
+        cli.PROGRESS_FINGERING_START, cli.PROGRESS_FINGERING_DONE,
+        cli.PROGRESS_OUTPUT_START, cli.PROGRESS_OUTPUT_DONE,
+    ]
+    assert err.splitlines() == expected
+    assert "/6]" not in out
+    assert "|" in out
+
+
+def test_quiet_suppresses_progress(wav, tmp_root, mocks, capsys, monkeypatch):
+    _stub_gate(monkeypatch)
+    assert cli.main([str(wav), "-q"]) == 0
+    out, err = capsys.readouterr()
+    assert err == ""
+    assert "|" in out
+
+
+def test_progress_precedes_error_on_failed_stage(wav, tmp_root, mocks, monkeypatch, capsys):
+    def boom(*a, **kw):
+        raise cli.TranscriptionError("失敗")
+
+    monkeypatch.setattr(cli, "transcribe", boom)
+    assert cli.main([str(wav)]) == cli.EXIT_TRANSCRIPTION_FAILED
+    lines = capsys.readouterr().err.splitlines()
+    assert lines[-2] == cli.PROGRESS_TRANSCRIBE_START
+    assert lines[-1].startswith("エラー: 音程検出に失敗しました")

@@ -26,6 +26,20 @@ EXIT_SEPARATION_FAILED = 3
 EXIT_TRANSCRIPTION_FAILED = 4
 EXIT_OUTPUT_FAILED = 5
 
+# 進捗メッセージ（標準エラー出力に出す。文言はここにまとめる）
+PROGRESS_VALIDATE_START = "[1/6] 入力を検証しています..."
+PROGRESS_VALIDATE_DONE = "[1/6] 入力の検証が完了しました"
+PROGRESS_SEPARATE_START = "[2/6] ベースを分離しています（数分かかることがあります）..."
+PROGRESS_SEPARATE_DONE = "[2/6] ベースの分離が完了しました"
+PROGRESS_TRANSCRIBE_START = "[3/6] 音程を検出しています..."
+PROGRESS_TRANSCRIBE_DONE = "[3/6] 音程の検出が完了しました"
+PROGRESS_TEMPO_START = "[4/6] BPMを検出しています..."
+PROGRESS_TEMPO_DONE = "[4/6] BPMの検出が完了しました"
+PROGRESS_FINGERING_START = "[5/6] 弦とフレットを割り当てています..."
+PROGRESS_FINGERING_DONE = "[5/6] 弦とフレットの割り当てが完了しました"
+PROGRESS_OUTPUT_START = "[6/6] TAB譜を出力しています..."
+PROGRESS_OUTPUT_DONE = "[6/6] TAB譜の出力が完了しました"
+
 
 def _positive_finite_float(text: str) -> float:
     """argparse の type 用。有限の正の数だけを受け付ける。"""
@@ -36,6 +50,16 @@ def _positive_finite_float(text: str) -> float:
     if not math.isfinite(value) or value <= 0:
         raise argparse.ArgumentTypeError(f"0 より大きい有限の数で指定してください: {text!r}")
     return value
+
+
+def _make_progress(quiet: bool):
+    """進捗を標準エラー出力に出す関数を返す。quiet のときは何も出さない。"""
+
+    def progress(message: str) -> None:
+        if not quiet:
+            print(message, file=sys.stderr)
+
+    return progress
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -64,12 +88,15 @@ def main(argv: list[str] | None = None) -> int:
         default=DEFAULT_ENGINE,
         help="音程検出の方式（既定: %(default)s。単音の基音追跡。basic-pitch は従来の方式）",
     )
+    parser.add_argument("--quiet", "-q", action="store_true", help="進捗表示を出さない")
     parser.add_argument("--version", action="version", version=__version__)
     args = parser.parse_args(argv)
     if not args.input:
         parser.print_help()
         return 0
+    progress = _make_progress(args.quiet)
     max_size = int(args.max_size_mb * 1024 * 1024)
+    progress(PROGRESS_VALIDATE_START)
     output_path = None
     debug_dir = None
     try:
@@ -84,13 +111,17 @@ def main(argv: list[str] | None = None) -> int:
     if args.bpm is not None and not is_valid_bpm(args.bpm):
         print(f"エラー: --bpm は {MIN_BPM:g}〜{MAX_BPM:g} の範囲で指定してください", file=sys.stderr)
         return EXIT_INVALID_INPUT
+    progress(PROGRESS_VALIDATE_DONE)
 
     raw_notes: list = []
     silent_regions: list = []
     try:
         # 一時ファイルは with を抜ける時（成功・失敗とも）に削除される
+        progress(PROGRESS_SEPARATE_START)
         with separated_bass(args.input, max_size_bytes=max_size) as bass_wav:
+            progress(PROGRESS_SEPARATE_DONE)
             try:
+                progress(PROGRESS_TRANSCRIBE_START)
                 # 分離ステムは自前の出力（入力より大きくなりうる）なのでサイズ上限は掛けない
                 if debug_dir is None:
                     notes = transcribe(bass_wav, max_size_bytes=sys.maxsize, engine=args.engine)
@@ -108,6 +139,7 @@ def main(argv: list[str] | None = None) -> int:
                         f"警告: ベースの音量を測定できず、無音区間の除去を省略しました: {e}",
                         file=sys.stderr,
                     )
+                progress(PROGRESS_TRANSCRIBE_DONE)
             except OSError as e:
                 if debug_dir is None:
                     raise
@@ -131,6 +163,7 @@ def main(argv: list[str] | None = None) -> int:
         offset = 0.0
         beats: list[float] = []
         if bpm is None:
+            progress(PROGRESS_TEMPO_START)
             tempo = detect_tempo(args.input, max_size_bytes=max_size)
             bpm, offset, beats = tempo.bpm, tempo.offset, list(tempo.beats)
             if not is_valid_bpm(bpm):
@@ -139,10 +172,13 @@ def main(argv: list[str] | None = None) -> int:
                     file=sys.stderr,
                 )
                 bpm, offset, beats = DEFAULT_BPM, 0.0, []
+            progress(PROGRESS_TEMPO_DONE)
+        progress(PROGRESS_FINGERING_START)
         result = assign_fingering(notes)
         tab = to_text_tab(
             result.assignments, result.unplayable, bpm=bpm, offset=offset, beat_times=beats
         )
+        progress(PROGRESS_FINGERING_DONE)
     except Exception as e:
         print(f"エラー: TAB譜の作成に失敗しました: {e}", file=sys.stderr)
         return EXIT_UNEXPECTED
@@ -162,6 +198,7 @@ def main(argv: list[str] | None = None) -> int:
             print(f"エラー: デバッグ用ファイルを書き込めません: {e}", file=sys.stderr)
             return EXIT_OUTPUT_FAILED
 
+    progress(PROGRESS_OUTPUT_START)
     if output_path is not None:
         try:
             write_output_atomic(output_path, tab, input_path=input_path, force=args.force)
@@ -173,6 +210,7 @@ def main(argv: list[str] | None = None) -> int:
             return EXIT_OUTPUT_FAILED
     else:
         print(tab)
+    progress(PROGRESS_OUTPUT_DONE)
     return 0
 
 
