@@ -248,3 +248,24 @@ def test_atomic_write_failure_keeps_existing_and_cleans_tmp(tmp_path, monkeypatc
         write_output_atomic(out, "new", force=True)
     assert out.read_text() == "old"
     assert [p.name for p in tmp_path.iterdir()] == ["o.txt"]
+
+
+@pytest.mark.skipif(os.name != "posix", reason="POSIX のみ")
+def test_write_output_atomic_new_file_follows_umask(tmp_path):
+    old = os.umask(0o022)
+    try:
+        out = tmp_path / "new.txt"
+        write_output_atomic(out, "a")
+    finally:
+        os.umask(old)
+    assert (out.stat().st_mode & 0o777) == 0o644
+
+
+@pytest.mark.skipif(os.name != "posix", reason="POSIX のみ")
+def test_write_output_atomic_force_keeps_existing_mode(tmp_path):
+    out = tmp_path / "old.txt"
+    out.write_text("x")
+    os.chmod(out, 0o664)
+    write_output_atomic(out, "y", force=True)
+    assert out.read_text() == "y"
+    assert (out.stat().st_mode & 0o777) == 0o664
