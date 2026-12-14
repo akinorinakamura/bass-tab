@@ -116,3 +116,40 @@ def test_invalid_args():
         assign_fingering([], tuning=(43, 28))
     with pytest.raises(ValueError):
         assign_fingering([], max_fret=-1)
+
+
+# --- fold_to_range ---
+from bass_tab.fingering import fold_to_range  # noqa: E402
+
+
+def test_fold_low_note_up_and_assignable():
+    folded = fold_to_range([n(22)])
+    assert folded[0].midi == 34
+    assert assign_fingering(folded).unplayable == []
+
+
+def test_fold_boundaries_lowest_and_one_below():
+    assert [x.midi for x in fold_to_range([n(28), n(27)])] == [28, 39]
+
+
+def test_fold_high_note_down():
+    # 標準4弦の最高音は G2(43)+24 = 67
+    assert [x.midi for x in fold_to_range([n(67), n(68), n(80)])] == [67, 56, 56]
+
+
+def test_fold_keeps_in_range_and_timing():
+    note = Note(1.5, 0.25, 22)
+    out = fold_to_range([n(40), note])
+    assert out[0] == n(40)
+    assert (out[1].start, out[1].duration) == (1.5, 0.25)
+
+
+def test_fold_uses_tuning_lowest():
+    five = (23, 28, 33, 38, 43)
+    assert [x.midi for x in fold_to_range([n(23), n(22), n(11)], tuning=five)] == [23, 34, 23]
+    assert fold_to_range([]) == []
+
+
+def test_fold_empty_tuning_raises():
+    with pytest.raises(ValueError):
+        fold_to_range([n(22)], tuning=())

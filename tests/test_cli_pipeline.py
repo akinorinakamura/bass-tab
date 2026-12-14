@@ -107,6 +107,56 @@ def test_engine_option_defaults_to_pyin_and_can_select_basic_pitch(wav, tmp_root
     assert mocks["engine"] == "basic-pitch"
 
 
+def _fake_basic_pitch(monkeypatch, events):
+    from bass_tab import transcribe as tr
+
+    def stem(wav_path, work_dir, max_size_bytes=0):
+        out = Path(work_dir) / "bass.wav"
+        with wave.open(str(out), "wb") as w:
+            w.setnchannels(1)
+            w.setsampwidth(2)
+            w.setframerate(8000)
+            w.writeframes(b"\x00\x00" * 800)
+        return out
+
+    monkeypatch.setattr(separate, "separate_bass", stem)
+    monkeypatch.setattr(cli, "detect_tempo", lambda p, max_size_bytes=None: Tempo(100.0))
+    monkeypatch.setattr(
+        tr.importlib,
+        "import_module",
+        lambda name: type("M", (), {"predict": staticmethod(lambda p, **kw: (None, None, events))}),
+    )
+
+
+def _run_fold(wav, tmp_path, capsys, *extra):
+    out = tmp_path / "o.txt"
+    assert cli.main([str(wav), "--engine", "basic-pitch", "-o", str(out), "--force", *extra]) == 0
+    return out.read_text(encoding="utf-8"), capsys.readouterr().err
+
+
+LOW_EVENTS = [(0.0, 0.5, 22, 0.9, None), (1.0, 1.5, 40, 0.9, None)]
+
+
+def test_fold_octave_rescues_out_of_range_note(wav, tmp_path, tmp_root, monkeypatch, capsys):
+    _fake_basic_pitch(monkeypatch, LOW_EVENTS)
+    folded_tab, err = _run_fold(wav, tmp_path, capsys, "--fold-octave")
+    assert "オクターブ補正: 1 音" in err
+    plain_tab, _ = _run_fold(wav, tmp_path, capsys)
+    assert folded_tab != plain_tab  # 補正で救われた音の分だけ譜面が変わる
+
+
+def test_without_fold_octave_no_message(wav, tmp_path, tmp_root, monkeypatch, capsys):
+    _fake_basic_pitch(monkeypatch, LOW_EVENTS)
+    _, err = _run_fold(wav, tmp_path, capsys)
+    assert "オクターブ補正" not in err
+
+
+def test_fold_octave_silent_when_nothing_to_fix(wav, tmp_path, tmp_root, monkeypatch, capsys):
+    _fake_basic_pitch(monkeypatch, [(0.0, 0.5, 40, 0.9, None)])
+    _, err = _run_fold(wav, tmp_path, capsys, "--fold-octave")
+    assert "オクターブ補正" not in err
+
+
 def test_stdout_when_no_output(wav, tmp_root, mocks, capsys):
     assert cli.main([str(wav)]) == 0
     assert "|" in capsys.readouterr().out

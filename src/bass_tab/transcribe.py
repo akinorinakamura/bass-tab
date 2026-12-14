@@ -8,6 +8,7 @@ from collections.abc import Iterable
 from typing import NamedTuple
 
 from .audio_input import DEFAULT_MAX_SIZE_BYTES, validate_audio_path
+from .fingering import fold_to_range
 from .models import DEFAULT_MAX_FRET, STANDARD_TUNING, Note
 
 # 経験的な既定値。後で調整できるよう filter_notes / transcribe の引数にしている
@@ -135,6 +136,17 @@ def clean_notes(
     return sorted(merged, key=lambda n: (n.start, n.midi))
 
 
+def _fold(notes: list[Note], tuning: tuple[int, ...], max_fret: int, enabled: bool) -> list[Note]:
+    """``enabled`` のとき音域外の音を補正し、補正数を stderr に知らせる。"""
+    if not enabled or not tuning:
+        return notes
+    folded = fold_to_range(notes, tuning, max_fret)
+    count = sum(1 for a, b in zip(notes, folded) if a.midi != b.midi)
+    if count:
+        print(f"オクターブ補正: {count} 音を弾ける音域に移動しました", file=sys.stderr)
+    return folded
+
+
 ENGINES = ("pyin", "basic-pitch")
 DEFAULT_ENGINE = "pyin"
 
@@ -147,11 +159,14 @@ def transcribe(
     max_size_bytes: int = DEFAULT_MAX_SIZE_BYTES,
     raw_out: list[RawNote] | None = None,
     engine: str = DEFAULT_ENGINE,
+    fold_octave: bool = False,
 ) -> list[Note]:
     """ベースのWAVから Note 列を取り出す。モデルは呼び出し時に初めて import する。
 
     ``engine`` は ``"pyin"``（既定。単音の基音追跡）か ``"basic-pitch"``。
     ``raw_out`` を渡すと、生の検出結果をそこへ追加する（デバッグ用）。
+    ``fold_octave`` が真なら、音域フィルタの前に音域外の音をオクターブ移動で音域内に収め、
+    補正した数を stderr に1行出す。
     """
     if engine not in ENGINES:
         raise ValueError(f"engine は {', '.join(ENGINES)} のどれかにしてください: {engine}")
@@ -159,7 +174,7 @@ def transcribe(
     if engine == "pyin":
         from .pyin_pitch import transcribe_pyin
 
-        notes = transcribe_pyin(src, min_duration, raw_out)
+        notes = _fold(transcribe_pyin(src, min_duration, raw_out), tuning, max_fret, fold_octave)
         # 同じ高さの連打を結合しないよう、clean_notes ではなく音域・長さだけを絞る
         return filter_notes(notes, min(tuning), max(tuning) + max_fret, min_duration)
     try:
@@ -185,6 +200,7 @@ def transcribe(
         raw_out.extend(raw)
     mono = to_monophonic(filter_by_amplitude(raw))
     notes = [Note(start=r.start, duration=r.end - r.start, midi=r.midi) for r in mono]
+    notes = _fold(notes, tuning, max_fret, fold_octave)
     cleaned = clean_notes(notes, tuning, max_fret, min_duration)
     print(f"ノイズ除去: {len(notes) - len(cleaned)} 個のノートを除外・結合しました", file=sys.stderr)
     return cleaned
