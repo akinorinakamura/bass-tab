@@ -2,6 +2,7 @@
 import argparse
 import contextlib
 import math
+import os
 import re
 import sys
 
@@ -411,7 +412,20 @@ def _run(argv: list[str] | None, stack: contextlib.ExitStack) -> int:
             print(f"エラー: 出力ファイルを書き込めません: {e}", file=sys.stderr)
             return EXIT_OUTPUT_FAILED
     else:
-        print(tab)
+        try:
+            print(tab)
+            sys.stdout.flush()
+        except BrokenPipeError:
+            # パイプが先に閉じられた（| head など）。終了時の再フラッシュで例外が出ないよう標準出力を捨て先に差し替える
+            with contextlib.suppress(OSError, ValueError):
+                sys.stdout = open(os.devnull, "w")
+            return EXIT_OUTPUT_FAILED
+        except UnicodeEncodeError as e:
+            print(f"エラー: 標準出力の文字コードでTABを出力できません: {e}（--output でファイルに保存してください）", file=sys.stderr)
+            return EXIT_OUTPUT_FAILED
+        except OSError as e:
+            print(f"エラー: 標準出力に書き込めません: {e}", file=sys.stderr)
+            return EXIT_OUTPUT_FAILED
     progress(PROGRESS_OUTPUT_DONE)
     if not args.quiet:
         midis = [a.note.midi for a in result.assignments]

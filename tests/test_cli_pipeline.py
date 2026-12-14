@@ -644,3 +644,27 @@ def test_format_summary_handles_empty_input():
     text = format_summary(note_count=0, unplayable_count=0, bpm=120.0, bpm_auto=False)
     assert isinstance(text, str)
     assert "ノート数: 0" in text
+
+
+class _FailingStdout:
+    def __init__(self, exc):
+        self.exc = exc
+
+    def write(self, s):
+        raise self.exc
+
+    def flush(self):
+        pass
+
+
+def test_stdout_closed_pipe_exits_5_without_traceback(wav, tmp_root, mocks, monkeypatch, capsys):
+    monkeypatch.setattr(cli.sys, "stdout", _FailingStdout(BrokenPipeError()))
+    assert cli.main([str(wav), "--quiet"]) == cli.EXIT_OUTPUT_FAILED == 5
+    assert "Traceback" not in capsys.readouterr().err
+
+
+def test_stdout_unencodable_exits_5_with_japanese_message(wav, tmp_root, mocks, monkeypatch, capsys):
+    exc = UnicodeEncodeError("ascii", "あ", 0, 1, "ordinal not in range")
+    monkeypatch.setattr(cli.sys, "stdout", _FailingStdout(exc))
+    assert cli.main([str(wav), "--quiet"]) == 5
+    assert "文字コード" in capsys.readouterr().err
