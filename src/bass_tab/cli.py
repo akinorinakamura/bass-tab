@@ -1,6 +1,7 @@
 """コマンドラインの入口。検証 → 分離 → 音程検出 → 割り当て → TAB出力 をつなぐ。"""
 import argparse
 import math
+import re
 import sys
 
 from . import __version__
@@ -20,6 +21,8 @@ from .models import STRING_COUNT_PRESETS, TUNING_PRESETS, parse_tuning, string_n
 from .separate import SeparationError, separated_bass
 from .tempo import MAX_BPM, MIN_BPM, detect_tempo, is_valid_bpm
 from .transcribe import DEFAULT_ENGINE, ENGINES, TranscriptionError, transcribe
+
+TIME_SIGNATURE_UNITS = (1, 2, 4, 8, 16)  # export.py の制約に合わせる
 
 EXIT_UNEXPECTED = 1
 EXIT_INVALID_INPUT = 2
@@ -51,6 +54,20 @@ def _positive_finite_float(text: str) -> float:
     if not math.isfinite(value) or value <= 0:
         raise argparse.ArgumentTypeError(f"0 より大きい有限の数で指定してください: {text!r}")
     return value
+
+
+def parse_time_signature(text: str) -> tuple[int, int]:
+    """「3/4」形式の拍子を (拍数, 分母) にする。不正な値は ValueError。"""
+    match = re.fullmatch(r"(\d{1,2})/(\d{1,2})", text.strip())
+    if match is None:
+        raise ValueError(f"「3/4」の形式で指定してください: {text!r}")
+    beats_per_bar, beat_unit = int(match.group(1)), int(match.group(2))
+    if beats_per_bar < 1:
+        raise ValueError(f"拍数は 1 以上にしてください: {text!r}")
+    if beat_unit not in TIME_SIGNATURE_UNITS:
+        choices = ", ".join(map(str, TIME_SIGNATURE_UNITS))
+        raise ValueError(f"分母は {choices} のどれかにしてください: {text!r}")
+    return beats_per_bar, beat_unit
 
 
 def _make_progress(quiet: bool):
@@ -99,12 +116,22 @@ def main(argv: list[str] | None = None) -> int:
         help="開放弦を低い弦から音名のカンマ区切りで指定（例: B0,E1,A1,D2,G2）。"
         f"プリセット名（{', '.join(TUNING_PRESETS)}）も可。省略時は標準4弦（E1,A1,D2,G2）",
     )
+    parser.add_argument(
+        "--time-signature",
+        default="4/4",
+        help="拍子（例: 3/4, 6/8）。分母は 1,2,4,8,16（既定: %(default)s。自動検出はしない）",
+    )
     parser.add_argument("--quiet", "-q", action="store_true", help="進捗表示を出さない")
     parser.add_argument("--version", action="version", version=__version__)
     args = parser.parse_args(argv)
     if not args.input:
         parser.print_help()
         return 0
+    try:
+        beats_per_bar, beat_unit = parse_time_signature(args.time_signature)
+    except ValueError as e:
+        print(f"エラー: --time-signature が不正です: {e}", file=sys.stderr)
+        return EXIT_INVALID_INPUT
     tuning = None  # None = 標準4弦（従来どおり）
     if args.strings is not None and args.tuning is not None:
         print("エラー: --strings と --tuning は同時に指定できません", file=sys.stderr)
@@ -214,6 +241,8 @@ def main(argv: list[str] | None = None) -> int:
             bpm=bpm,
             offset=offset,
             beat_times=beats,
+            beats_per_bar=beats_per_bar,
+            beat_unit=beat_unit,
             **export_kwargs,
         )
         progress(PROGRESS_FINGERING_DONE)
