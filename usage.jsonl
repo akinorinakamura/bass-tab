@@ -218,3 +218,4 @@
 {"kind": "usage", "role": "auditor", "cost": 0.37535269999999993, "tokens": 68655, "turns": 17, "ok": true, "limit_hit": false, "subtype": "success", "ref": "audit", "run": "https://github.com/akinorinakamura/bass-tab/actions/runs/49341398187", "ts": "2026-12-14T16:58:51Z"}
 {"kind": "refill", "mode": "audit", "created": 3, "run": "https://github.com/akinorinakamura/bass-tab/actions/runs/49341398187", "ts": "2026-12-14T16:58:57Z"}
 {"kind": "usage", "role": "proposer", "cost": 0.073238, "tokens": 14060, "turns": 3, "ok": true, "limit_hit": false, "subtype": "success", "ref": "propose", "run": "https://github.com/akinorinakamura/bass-tab/actions/runs/49341835442", "ts": "2026-12-14T16:59:48Z"}
+{"kind": "refill", "mode": "propose", "created": 2, "run": "https://github.com/akinorinakamura/bass-tab/actions/runs/49341835442", "ts": "2026-12-14T16:59:51Z"}
