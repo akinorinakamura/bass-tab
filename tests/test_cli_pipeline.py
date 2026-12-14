@@ -316,3 +316,13 @@ def test_rms_failure_keeps_notes(wav, tmp_path, tmp_root, debug_mocks, monkeypat
     assert cli.main([str(wav), "--debug-dir", str(d), "-o", str(tmp_path / "o.txt")]) == 0
     assert "警告" in capsys.readouterr().err
     assert "整理後のノート数: 2" in (d / "summary.txt").read_text(encoding="utf-8")
+
+
+@pytest.mark.parametrize("value", ["0", "-1", "nan", "inf", "-inf", "abc"])
+def test_max_size_mb_invalid_value_exits_2(value, capsys):
+    with pytest.raises(SystemExit) as e:
+        cli.main(["dummy.wav", "--max-size-mb", value])
+    assert e.value.code == 2
+    err = capsys.readouterr().err
+    assert "--max-size-mb" in err
+    assert "Traceback" not in err
