@@ -18,6 +18,9 @@ MAX_CHORD_SPAN = 4
 MAX_GROUP_CANDIDATES_PER_STRING = 2
 # これを超えるフレット移動を「ポジション移動」として数える
 POSITION_SHIFT_THRESHOLD = 5
+# 警告（find_hard_passages）の既定値。実曲で見直しやすいよう定数にしてある
+HARD_SHIFT_THRESHOLD = POSITION_SHIFT_THRESHOLD
+HARD_CHORD_SPAN = MAX_CHORD_SPAN
 
 
 @dataclass
@@ -42,25 +45,66 @@ def playability_stats(assignments: list[Assignment]) -> PlayabilityStats:
     """
     if not assignments:
         return PlayabilityStats()
-    ordered = sorted(assignments, key=lambda a: (a.note.start, a.note.midi))
-    open_count = sum(1 for a in ordered if a.fret == 0)
-    positions: list[float] = []
-    i = 0
-    while i < len(ordered):
-        j = i + 1
-        while j < len(ordered) and ordered[j].note.start - ordered[i].note.start <= CHORD_TOLERANCE:
-            j += 1
-        fretted = [a.fret for a in ordered[i:j] if a.fret > 0]
-        if fretted:
-            positions.append(sum(fretted) / len(fretted))
-        i = j
+    groups = _fretted_groups(assignments)
+    open_count = sum(1 for a in assignments if a.fret == 0)
+    positions = [sum(frets) / len(frets) for _, frets in _positions(groups)]
     moves = [abs(b - a) for a, b in zip(positions, positions[1:])]
     return PlayabilityStats(
         total_movement=round(sum(moves)),
         max_movement=round(max(moves, default=0)),
         position_shifts=sum(1 for m in moves if m > POSITION_SHIFT_THRESHOLD),
-        open_ratio=open_count / len(ordered),
+        open_ratio=open_count / len(assignments),
     )
+
+
+def _fretted_groups(assignments: list[Assignment]) -> list[tuple[float, list[int]]]:
+    """開始時刻順に同時発音でまとめ、(先頭の開始時刻, 押弦フレット一覧) を返す。開放弦のみのグループは空リスト。"""
+    ordered = sorted(assignments, key=lambda a: (a.note.start, a.note.midi))
+    groups: list[tuple[float, list[int]]] = []
+    i = 0
+    while i < len(ordered):
+        j = i + 1
+        while j < len(ordered) and ordered[j].note.start - ordered[i].note.start <= CHORD_TOLERANCE:
+            j += 1
+        groups.append((ordered[i].note.start, [a.fret for a in ordered[i:j] if a.fret > 0]))
+        i = j
+    return groups
+
+
+def _positions(groups: list[tuple[float, list[int]]]) -> list[tuple[float, list[int]]]:
+    """押弦のあるグループだけに絞る。"""
+    return [(start, frets) for start, frets in groups if frets]
+
+
+@dataclass(frozen=True)
+class HardPassage:
+    start: float  # 該当箇所の開始時刻（秒）
+    kind: str  # "shift"（大きなポジション移動）または "span"（和音のフレット幅が広い）
+    amount: int  # 移動したフレット数、またはフレット幅
+
+
+def find_hard_passages(
+    assignments: list[Assignment],
+    shift_threshold: int = HARD_SHIFT_THRESHOLD,
+    max_span: int = HARD_CHORD_SPAN,
+) -> list[HardPassage]:
+    """弾きにくい箇所を探す（純粋関数）。
+
+    移動が shift_threshold を「超えた」箇所と、同時発音のフレット幅が max_span を
+    「超えた」箇所を、開始時刻順に返す。計算は playability_stats と同じ（開放弦は除く、
+    和音は平均フレットを位置とみなす）。空・1音だけなら空リスト。
+    """
+    result: list[HardPassage] = []
+    prev: float | None = None
+    for start, frets in _positions(_fretted_groups(assignments)):
+        span = max(frets) - min(frets)
+        if span > max_span:
+            result.append(HardPassage(start=start, kind="span", amount=span))
+        pos = sum(frets) / len(frets)
+        if prev is not None and abs(pos - prev) > shift_threshold:
+            result.append(HardPassage(start=start, kind="shift", amount=round(abs(pos - prev))))
+        prev = pos
+    return result
 
 
 def fold_to_range(

@@ -22,7 +22,7 @@ from .audio_input import (
 )
 from .debug_output import format_summary, read_notes_csv, save_bass_wav, write_debug_files
 from .export import DEFAULT_GRID, GRIDS, to_text_tab
-from .fingering import assign_fingering
+from .fingering import assign_fingering, find_hard_passages
 from .models import STRING_COUNT_PRESETS, TUNING_PRESETS, parse_tuning, string_names_for
 from .separate import SeparationError, separated_bass
 from .tempo import MAX_BPM, MIN_BPM, detect_tempo, is_valid_bpm
@@ -49,6 +49,8 @@ PROGRESS_FINGERING_START = "[5/6] 弦とフレットを割り当てています.
 PROGRESS_FINGERING_DONE = "[5/6] 弦とフレットの割り当てが完了しました"
 PROGRESS_OUTPUT_START = "[6/6] TAB譜を出力しています..."
 PROGRESS_OUTPUT_DONE = "[6/6] TAB譜の出力が完了しました"
+
+HARD_PASSAGE_MAX_BARS = 10  # 警告に並べる小節番号の上限
 
 WARNING_NO_NOTES = (
     "警告: ノートが1つも見つかりませんでした。空のTAB譜を出力します。"
@@ -90,6 +92,21 @@ def parse_time_signature(text: str) -> tuple[int, int]:
         choices = ", ".join(map(str, TIME_SIGNATURE_UNITS))
         raise ValueError(f"分母は {choices} のどれかにしてください: {text!r}")
     return beats_per_bar, beat_unit
+
+
+def format_hard_passages(passages, bpm: float, offset: float, beats_per_bar: int, beat_unit: int) -> str:
+    """弾きにくい箇所の警告文を作る。該当なしなら空文字。小節は BPM と拍子からの目安。"""
+    if not passages:
+        return ""
+    bar_seconds = 60.0 / bpm * beats_per_bar * 4 / beat_unit
+    bars = sorted({max(1, int((p.start - offset) // bar_seconds) + 1) for p in passages})
+    shown = ", ".join(map(str, bars[:HARD_PASSAGE_MAX_BARS]))
+    if len(bars) > HARD_PASSAGE_MAX_BARS:
+        shown += ", ..."
+    return (
+        f"警告: 弾きにくい可能性がある箇所が {len(passages)} 件あります（小節の目安: {shown}）。"
+        "--fold-octave や --tuning を試すと楽になることがあります"
+    )
 
 
 def _make_progress(quiet: bool):
@@ -441,6 +458,11 @@ def _run(argv: list[str] | None, stack: contextlib.ExitStack) -> int:
             return EXIT_OUTPUT_FAILED
     progress(PROGRESS_OUTPUT_DONE)
     if not args.quiet:
+        hard_message = format_hard_passages(
+            find_hard_passages(result.assignments), bpm, offset, beats_per_bar, beat_unit
+        )
+        if hard_message:
+            print(hard_message, file=sys.stderr)
         midis = [a.note.midi for a in result.assignments]
         strings = [a.string for a in result.assignments]
         print(
