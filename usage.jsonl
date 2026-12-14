@@ -120,3 +120,4 @@
 {"kind": "merge", "pr": 62, "title": "[agent] #37 [提案] CLIで弦数・チューニングを指定できるようにする", "run": "https://github.com/akinorinakamura/bass-tab/actions/runs/49272531791", "ts": "2026-12-14T11:14:09Z"}
 {"kind": "usage", "role": "developer", "cost": 0.18864029999999998, "tokens": 29178, "turns": 16, "ok": true, "limit_hit": false, "subtype": "success", "ref": "issue#38", "run": "https://github.com/akinorinakamura/bass-tab/actions/runs/49273340867", "ts": "2026-12-14T11:16:14Z"}
 {"kind": "usage", "role": "reviewer", "cost": 0.059038099999999996, "tokens": 13181, "turns": 1, "ok": true, "limit_hit": false, "subtype": "success", "ref": "issue#38", "run": "https://github.com/akinorinakamura/bass-tab/actions/runs/49273340867", "ts": "2026-12-14T11:16:27Z"}
+{"kind": "merge", "pr": 63, "title": "[agent] #38 [提案] 運指の弾きやすさを測る指標と回帰テスト", "run": "https://github.com/akinorinakamura/bass-tab/actions/runs/49273340867", "ts": "2026-12-14T11:16:40Z"}
