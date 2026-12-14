@@ -297,3 +297,48 @@ def test_duration_crosses_bar_line():
     bars = body.split("|")
     assert bars[0].endswith("1===")
     assert bars[1].startswith("=" * 4)
+
+
+def _g(start, string=1, fret=0):
+    return Assignment(Note(start, 0.1, 40), string, fret)
+
+
+def test_grid_default_is_unchanged():
+    a = [_g(0.0), _g(0.3, 2, 3)]
+    assert to_text_tab(a, bpm=120) == to_text_tab(a, bpm=120, grid=16)
+
+
+def test_grid_8_vs_16_columns_and_nearest():
+    assert quantize_note(0.35, 0.2, 120, grid=16) == (3, 1)
+    assert quantize_note(0.35, 0.2, 120, grid=8) == (1, 1)
+    a = [_g(0.0)]
+    r8 = rows(to_text_tab(a, bpm=120, grid=8))[0]
+    r16 = rows(to_text_tab(a, bpm=120, grid=16))[0]
+    assert len(r8) < len(r16)
+
+
+def test_grid_12_triplets_even_columns():
+    # 120BPM: 3連8分は 1/6 秒ごと → 列 0,1,2,3
+    assert [quantize_note(i / 6, 0.1, 120, grid=12)[0] for i in range(4)] == [0, 1, 2, 3]
+
+
+def test_grid_12_bar_width_in_34_and_68():
+    for n, d in ((3, 4), (6, 8)):
+        row = rows(to_text_tab([_g(0.0)], bpm=120, beats_per_bar=n, beat_unit=d, grid=12))[0]
+        bar = row.split("|")[1]
+        assert len(bar) == n * 12 // d * 2  # 1列 = 2文字（フレット1桁 + 余白）
+
+
+def test_grid_invalid_values():
+    import pytest
+
+    for g in (0, 7):
+        with pytest.raises(ValueError, match="8, 12, 16"):
+            quantize_note(0, 1, 120, grid=g)
+        with pytest.raises(ValueError, match="8, 12, 16"):
+            to_text_tab([], grid=g)
+
+
+def test_grid_collision_not_silently_dropped():
+    out = to_text_tab([_g(0.0), _g(0.1)], bpm=120, grid=8)
+    assert "割当不可の音" in out

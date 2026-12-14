@@ -1,7 +1,8 @@
 """TAB出力（テキストTAB）。
 
 量子化の方針（後の .gp 出力でも同じ方針を使うこと）:
-- 1列 = 16分音符。1拍（4分音符）= 4列
+- 1列 = 全音符を grid 分割した1つ分。既定の16では 16分音符（1拍 = 4列）。8 は8分音符、12 は3連（1拍 = 3列）。
+  分割数 grid は to_text_tab / quantize_note の引数で指定する（許可する値は GRIDS。ここ1か所で決める）
 - 音の開始時刻（秒）を、最初のビート時刻（offset）を起点に BPM から 16分音符単位に四捨五入して
   列に対応させる。ビート列（beat_times）があるときは、ビート間を線形に補間して位置を求める
   （BPM の誤差や揺れで、曲が進むほどずれるのを防ぐ）
@@ -18,16 +19,25 @@ from bass_tab.models import STANDARD_STRING_NAMES, STANDARD_TUNING, Assignment, 
 
 # 弦番号は models.py の規約（1 = 最も高い弦）。弦名は高い弦から並べる
 STRING_NAMES = list(reversed(STANDARD_STRING_NAMES))
-STEPS_PER_QUARTER = 4
+DEFAULT_GRID = 16
+GRIDS = (8, 12, 16)
 
 
-def _validate(bpm: float, beats_per_bar: int, beat_unit: int, max_width: int) -> None:
+def _validate_grid(grid: int) -> None:
+    if grid not in GRIDS:
+        raise ValueError("grid は " + ", ".join(map(str, GRIDS)) + " のどれかにしてください")
+
+
+def _validate(bpm: float, beats_per_bar: int, beat_unit: int, max_width: int, grid: int = DEFAULT_GRID) -> None:
     if bpm <= 0:
         raise ValueError("bpm は正の数にしてください")
     if beats_per_bar <= 0 or beat_unit <= 0 or 16 % beat_unit != 0:
         raise ValueError("拍子が不正です（分母は 1,2,4,8,16）")
     if max_width <= 0:
         raise ValueError("max_width は正の整数にしてください")
+    _validate_grid(grid)
+    if beats_per_bar * grid % beat_unit != 0:
+        raise ValueError(f"拍子 {beats_per_bar}/{beat_unit} は grid {grid} では小節を等間隔の列に分けられません")
 
 
 def _beat_position(t: float, beats: list[float], bpm: float) -> float:
@@ -47,6 +57,7 @@ def quantize_note(
     bpm: float,
     offset: float = 0.0,
     beat_times: list[float] | None = None,
+    grid: int = DEFAULT_GRID,
 ) -> tuple[int, int]:
     """音の開始時刻・長さ（秒）を (開始列, 列数) に量子化する（純粋関数）。
 
@@ -56,13 +67,15 @@ def quantize_note(
     """
     if bpm <= 0:
         raise ValueError("bpm は正の数にしてください")
+    _validate_grid(grid)
+    steps_per_quarter = grid / 4
     beats = list(beat_times or [])
     duration = max(duration, 0.0)
 
     def pos(t: float) -> int:
         if beats:
-            return round(_beat_position(t, beats, bpm) * STEPS_PER_QUARTER)
-        return round((t - offset) / (60.0 / bpm / STEPS_PER_QUARTER))
+            return round(_beat_position(t, beats, bpm) * steps_per_quarter)
+        return round((t - offset) / (60.0 / bpm / steps_per_quarter))
 
     first = pos(start)
     return first, max(1, pos(start + duration) - first)
@@ -99,6 +112,7 @@ def to_text_tab(
     tuning: tuple[int, ...] | None = None,
     bpm_auto: bool = False,
     show_duration: bool = False,
+    grid: int = DEFAULT_GRID,
 ) -> str:
     """割り当て結果を ASCII TAB（高い弦から順）に変換する。先頭に「#」のヘッダ行（BPM・拍子・調弦）を付ける。
 
@@ -111,15 +125,16 @@ def to_text_tab(
     あれば ``offset`` の代わりにこれを基準に量子化する。
     ``show_duration`` が True のとき、2列以上の長さの音の後ろに「=」を付ける
     （同じ弦の次の音の手前まで。False なら従来と同じ出力）。
+    ``grid`` は量子化の細かさ（全音符の分割数。8・12・16。既定 16）。
     """
-    _validate(bpm, beats_per_bar, beat_unit, max_width)
+    _validate(bpm, beats_per_bar, beat_unit, max_width, grid)
     if not math.isfinite(offset) or offset < 0:
         offset = 0.0
     beats = list(beat_times or [])
     if any(not math.isfinite(b) for b in beats) or any(b <= a for a, b in zip(beats, beats[1:])):
         beats = []
     names = string_names or STRING_NAMES
-    steps_per_bar = beats_per_bar * 16 // beat_unit
+    steps_per_bar = beats_per_bar * grid // beat_unit
 
     placed: list[tuple[int, Assignment]] = []
     lengths: dict[int, int] = {}  # id(Assignment) → 列数
@@ -128,7 +143,7 @@ def to_text_tab(
         if not 1 <= a.string <= len(names) or a.fret < 0:
             skipped.append(a.note)
         else:
-            first, length = quantize_note(a.note.start, a.note.duration, bpm, offset, beats)
+            first, length = quantize_note(a.note.start, a.note.duration, bpm, offset, beats, grid)
             lengths[id(a)] = length
             placed.append((first, a))
 
