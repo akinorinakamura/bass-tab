@@ -7,6 +7,7 @@ import shutil
 from collections.abc import Sequence
 from pathlib import Path
 
+from .audio_input import DEBUG_FILE_NAMES
 from .models import Note
 from .transcribe import RawNote
 
@@ -75,9 +76,19 @@ def write_midi(path: Path, notes: Sequence[Note]) -> bool:
     return True
 
 
+def _prepare_debug_dir(debug_dir: Path) -> None:
+    """書き込み直前に、debug_dir がシンボリックリンクでないことを再確認して作る。"""
+    if debug_dir.is_symlink():
+        raise OSError(f"デバッグ出力先がシンボリックリンクです: {debug_dir}")
+    debug_dir.mkdir(exist_ok=True)
+    for name in DEBUG_FILE_NAMES:
+        if (debug_dir / name).is_symlink():
+            raise OSError(f"デバッグ用ファイルの出力先がシンボリックリンクです: {debug_dir / name}")
+
+
 def save_bass_wav(debug_dir: Path, bass_wav: Path) -> None:
     """分離したベース音源を、一時ディレクトリが消える前に debug_dir へコピーする。"""
-    debug_dir.mkdir(exist_ok=True)
+    _prepare_debug_dir(debug_dir)
     shutil.copyfile(bass_wav, debug_dir / "bass.wav")
 
 
@@ -92,7 +103,7 @@ def write_debug_files(
     silent_regions: Sequence[tuple[float, float]] = (),
 ) -> None:
     """debug_dir（検証済み）に途中経過を保存する。"""
-    debug_dir.mkdir(exist_ok=True)
+    _prepare_debug_dir(debug_dir)
     write_notes_raw(debug_dir / "notes_raw.csv", raw)
     write_notes_clean(debug_dir / "notes_clean.csv", notes)
     midi_saved = write_midi(debug_dir / "notes.mid", notes)

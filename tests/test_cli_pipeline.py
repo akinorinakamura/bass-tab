@@ -389,6 +389,57 @@ def test_output_colliding_with_debug_file_is_rejected(wav, tmp_path, tmp_root, d
     assert not (d / name).exists()
 
 
+def test_resolved_input_path_is_passed_downstream(wav, tmp_path, tmp_root, monkeypatch):
+    link = tmp_path / "link.wav"
+    link.symlink_to(wav)
+    seen = {}
+
+    def fake_separate(wav_path, work_dir, max_size_bytes=0):
+        seen["separate"] = Path(wav_path)
+        out = Path(work_dir) / "bass.wav"
+        out.write_bytes(b"x")
+        return out
+
+    def fake_detect(p, max_size_bytes=None):
+        seen["tempo"] = Path(p)
+        return Tempo(100.0)
+
+    monkeypatch.setattr(separate, "separate_bass", fake_separate)
+    monkeypatch.setattr(cli, "transcribe", lambda p, **kw: [Note(start=0.0, duration=0.5, midi=33)])
+    monkeypatch.setattr(cli, "detect_tempo", fake_detect)
+    assert cli.main([str(link), "-o", str(tmp_path / "o.txt")]) == 0
+    assert seen["separate"] == wav.resolve()
+    assert seen["tempo"] == wav.resolve()
+
+
+def test_debug_dir_swapped_to_symlink_before_write_fails(wav, tmp_path, tmp_root, debug_mocks, monkeypatch, capsys):
+    d = tmp_path / "dbg"
+    other = tmp_path / "other"
+    other.mkdir()
+    real_validate = cli.validate_debug_dir
+
+    def validate_then_swap(*a, **kw):
+        result = real_validate(*a, **kw)
+        d.symlink_to(other, target_is_directory=True)  # 検証後に差し替えられた想定
+        return result
+
+    monkeypatch.setattr(cli, "validate_debug_dir", validate_then_swap)
+    assert cli.main([str(wav), "--debug-dir", str(d)]) == cli.EXIT_OUTPUT_FAILED
+    assert "シンボリックリンク" in capsys.readouterr().err
+    assert list(other.iterdir()) == []
+
+
+def test_debug_file_symlink_fails_at_write_time(wav, tmp_path, tmp_root, debug_mocks, capsys):
+    d = tmp_path / "dbg"
+    d.mkdir()
+    victim = tmp_path / "victim.txt"
+    victim.write_text("keep")
+    (d / "summary.txt").symlink_to(victim)
+    rc = cli.main([str(wav), "--debug-dir", str(d), "--force"])
+    assert rc in (cli.EXIT_OUTPUT_FAILED, cli.EXIT_INVALID_INPUT)
+    assert victim.read_text() == "keep"
+
+
 def test_output_with_other_name_in_debug_dir_is_allowed(wav, tmp_path, tmp_root, debug_mocks):
     d = tmp_path / "dbg"
     d.mkdir()
