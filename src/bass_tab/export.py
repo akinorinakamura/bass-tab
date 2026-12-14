@@ -5,7 +5,8 @@
 - 音の開始時刻（秒）を、最初のビート時刻（offset）を起点に BPM から 16分音符単位に四捨五入して
   列に対応させる。ビート列（beat_times）があるときは、ビート間を線形に補間して位置を求める
   （BPM の誤差や揺れで、曲が進むほどずれるのを防ぐ）
-- 音の長さは TAB には表現しない（開始位置のみ）
+- 音の長さは、終了時刻も同じ方法で列に直し、開始列との差（最低1列）を列数とする（quantize_note）。
+  テキストTABでは show_duration=True のときだけ、2列以上の音に持続記号「=」を付ける
 """
 
 from __future__ import annotations
@@ -40,6 +41,33 @@ def _beat_position(t: float, beats: list[float], bpm: float) -> float:
     return i + (t - beats[i]) / (beats[i + 1] - beats[i])
 
 
+def quantize_note(
+    start: float,
+    duration: float,
+    bpm: float,
+    offset: float = 0.0,
+    beat_times: list[float] | None = None,
+) -> tuple[int, int]:
+    """音の開始時刻・長さ（秒）を (開始列, 列数) に量子化する（純粋関数）。
+
+    開始列・終了列は 16分音符単位に四捨五入する。列数は最低 1（0秒や極端に短い音も 1 列）。
+    小節をまたぐ音もそのまま列数で表す（小節への振り分けは呼び出し側）。
+    ``beat_times`` が空でなければ ``offset`` の代わりにビート列を基準にする。
+    """
+    if bpm <= 0:
+        raise ValueError("bpm は正の数にしてください")
+    beats = list(beat_times or [])
+    duration = max(duration, 0.0)
+
+    def pos(t: float) -> int:
+        if beats:
+            return round(_beat_position(t, beats, bpm) * STEPS_PER_QUARTER)
+        return round((t - offset) / (60.0 / bpm / STEPS_PER_QUARTER))
+
+    first = pos(start)
+    return first, max(1, pos(start + duration) - first)
+
+
 def format_header(
     bpm: float,
     beats_per_bar: int = 4,
@@ -70,6 +98,7 @@ def to_text_tab(
     beat_times: list[float] | None = None,
     tuning: tuple[int, ...] | None = None,
     bpm_auto: bool = False,
+    show_duration: bool = False,
 ) -> str:
     """割り当て結果を ASCII TAB（高い弦から順）に変換する。先頭に「#」のヘッダ行（BPM・拍子・調弦）を付ける。
 
@@ -80,6 +109,8 @@ def to_text_tab(
     ``string_names`` は高い弦から順（string=1 が先頭）。
     ``offset`` は最初のビート時刻（秒）。``beat_times`` は検出したビート時刻（秒、昇順）で、
     あれば ``offset`` の代わりにこれを基準に量子化する。
+    ``show_duration`` が True のとき、2列以上の長さの音の後ろに「=」を付ける
+    （同じ弦の次の音の手前まで。False なら従来と同じ出力）。
     """
     _validate(bpm, beats_per_bar, beat_unit, max_width)
     if not math.isfinite(offset) or offset < 0:
@@ -88,20 +119,18 @@ def to_text_tab(
     if any(not math.isfinite(b) for b in beats) or any(b <= a for a, b in zip(beats, beats[1:])):
         beats = []
     names = string_names or STRING_NAMES
-    step_sec = 60.0 / bpm / STEPS_PER_QUARTER
     steps_per_bar = beats_per_bar * 16 // beat_unit
 
     placed: list[tuple[int, Assignment]] = []
+    lengths: dict[int, int] = {}  # id(Assignment) → 列数
     skipped: list[Note] = list(unplayable or [])
     for a in assignments:
         if not 1 <= a.string <= len(names) or a.fret < 0:
             skipped.append(a.note)
         else:
-            if beats:
-                pos = _beat_position(a.note.start, beats, bpm) * STEPS_PER_QUARTER
-            else:
-                pos = (a.note.start - offset) / step_sec
-            placed.append((round(pos), a))
+            first, length = quantize_note(a.note.start, a.note.duration, bpm, offset, beats)
+            lengths[id(a)] = length
+            placed.append((first, a))
 
     # 最初のビートより前の音（負の位置）は、潰さずに小節単位で全体をずらして先頭に小節を足す
     # （小節内の拍位置を保つため、ずらす量は小節の整数倍にする）
@@ -121,7 +150,21 @@ def to_text_tab(
             kept.append((s, a))
     placed = kept
 
-    total_steps = max((s for s, _ in placed), default=0) + 1
+    # 持続の終わり（排他）。同じ弦の次の音の開始列を超えない
+    ends: dict[int, int] = {}
+    if show_duration:
+        by_string: dict[int, list[int]] = {}
+        for s, a in placed:
+            by_string.setdefault(a.string, []).append(s)
+        for v in by_string.values():
+            v.sort()
+        for s, a in placed:
+            starts = by_string[a.string]
+            i = bisect.bisect_right(starts, s)
+            limit = starts[i] if i < len(starts) else s + lengths[id(a)]
+            ends[id(a)] = min(s + lengths[id(a)], limit)
+
+    total_steps = max(max((s for s, _ in placed), default=0) + 1, max(ends.values(), default=0))
     n_bars = (total_steps + steps_per_bar - 1) // steps_per_bar
     digits = max((len(str(a.fret)) for _, a in placed), default=1)
     cell = digits + 1  # 隣接する音が連結して読めないよう1文字の余白を持つ
@@ -130,7 +173,11 @@ def to_text_tab(
     grid = [[["-" * cell] * steps_per_bar for _ in names] for _ in range(n_bars)]
     for step, a in placed:
         bar, col = divmod(step, steps_per_bar)
-        grid[bar][a.string - 1][col] = str(a.fret).ljust(cell, "-")
+        end = ends.get(id(a), step + 1)
+        grid[bar][a.string - 1][col] = str(a.fret).ljust(cell, "=" if end > step + 1 else "-")
+        for k in range(step + 1, end):
+            b2, c2 = divmod(k, steps_per_bar)
+            grid[b2][a.string - 1][c2] = "=" * cell
     bar_texts = [["".join(row) + "|" for row in bar] for bar in grid]
 
     # 小節単位で折り返し（先頭の "X|" 分の幅を含める）
