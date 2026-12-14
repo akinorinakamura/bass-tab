@@ -15,10 +15,11 @@ from .audio_input import (
     trimmed_wav,
     validate_audio_path,
     validate_debug_dir,
+    validate_notes_path,
     validate_output_path,
     write_output_atomic,
 )
-from .debug_output import format_summary, save_bass_wav, write_debug_files
+from .debug_output import format_summary, read_notes_csv, save_bass_wav, write_debug_files
 from .export import to_text_tab
 from .fingering import assign_fingering
 from .models import STRING_COUNT_PRESETS, TUNING_PRESETS, parse_tuning, string_names_for
@@ -119,9 +120,72 @@ def main(argv: list[str] | None = None) -> int:
         return _run(argv, stack)
 
 
+def _separate_and_transcribe(
+    work_input, args, tuning_kwargs, fold_kwargs, debug_dir, max_size, progress, raw_notes, silent_regions
+):
+    """分離 → 音程検出 → 無音除去。成功時は (ノート列, 0)、失敗時は (None, 終了コード)。"""
+    try:
+        # 一時ファイルは with を抜ける時（成功・失敗とも）に削除される
+        progress(PROGRESS_SEPARATE_START)
+        with separated_bass(work_input, max_size_bytes=max_size) as bass_wav:
+            progress(PROGRESS_SEPARATE_DONE)
+            try:
+                progress(PROGRESS_TRANSCRIBE_START)
+                # 分離ステムは自前の出力（入力より大きくなりうる）なのでサイズ上限は掛けない
+                if debug_dir is None:
+                    notes = transcribe(
+                        bass_wav, max_size_bytes=sys.maxsize, engine=args.engine, **tuning_kwargs, **fold_kwargs
+                    )
+                else:
+                    save_bass_wav(debug_dir, bass_wav)  # 一時ディレクトリが消える前に退避
+                    notes = transcribe(
+                        bass_wav,
+                        max_size_bytes=sys.maxsize,
+                        raw_out=raw_notes,
+                        engine=args.engine,
+                        **tuning_kwargs,
+                        **fold_kwargs,
+                    )
+                try:
+                    rms, hop_seconds = measure_rms(bass_wav)
+                    regions = find_silent_regions(rms, hop_seconds)
+                    notes = drop_notes_in_silence(notes, regions)
+                    silent_regions.extend(regions)
+                except Exception as e:  # 音量を測れなくても、ゲート無しで続行する
+                    print(
+                        f"警告: ベースの音量を測定できず、無音区間の除去を省略しました: {e}",
+                        file=sys.stderr,
+                    )
+                clear_audio_cache()  # ステムの波形は音量測定までで用済み
+                progress(PROGRESS_TRANSCRIBE_DONE)
+            except OSError as e:
+                if debug_dir is None:
+                    raise
+                print(f"エラー: デバッグ用ファイルを書き込めません: {e}", file=sys.stderr)
+                return None, EXIT_OUTPUT_FAILED
+            except (TranscriptionError, InputValidationError) as e:
+                print(f"エラー: 音程検出に失敗しました: {e}", file=sys.stderr)
+                return None, EXIT_TRANSCRIPTION_FAILED
+    except SeparationError as e:
+        print(f"エラー: 音源分離に失敗しました: {e}", file=sys.stderr)
+        return None, EXIT_SEPARATION_FAILED
+    except InputValidationError as e:
+        print(f"エラー: {e}", file=sys.stderr)
+        return None, EXIT_INVALID_INPUT
+    except Exception as e:
+        print(f"エラー: 音源の処理中に予期しない問題が起きました: {e}", file=sys.stderr)
+        return None, EXIT_UNEXPECTED
+    return notes, 0
+
+
 def _run(argv: list[str] | None, stack: contextlib.ExitStack) -> int:
     parser = argparse.ArgumentParser(prog="bass-tab", description="WAV からベースのTAB譜を作る")
     parser.add_argument("input", nargs="?", help="入力のWAVファイル")
+    parser.add_argument(
+        "--from-notes",
+        metavar="PATH",
+        help="--debug-dir が保存したノートCSV（notes_clean.csv 等）から、分離・検出を飛ばしてTABだけ作る。--bpm が必須",
+    )
     parser.add_argument("--output", "-o", help="出力ファイルのパス（省略時は標準出力）")
     parser.add_argument("--force", action="store_true", help="既存の出力ファイルを上書きする")
     parser.add_argument(
@@ -180,9 +244,22 @@ def _run(argv: list[str] | None, stack: contextlib.ExitStack) -> int:
     parser.add_argument("--quiet", "-q", action="store_true", help="進捗表示を出さない")
     parser.add_argument("--version", action="version", version=__version__)
     args = parser.parse_args(argv)
-    if not args.input:
+    if not args.input and not args.from_notes:
         parser.print_help()
         return 0
+    if args.from_notes:
+        conflict = None
+        if args.input:
+            conflict = "input と --from-notes は同時に指定できません"
+        elif args.bpm is None:
+            conflict = "--from-notes のときは --bpm が必須です"
+        elif args.debug_dir:
+            conflict = "--from-notes と --debug-dir は同時に指定できません"
+        elif args.start is not None or args.end is not None:
+            conflict = "--from-notes と --start / --end は同時に指定できません"
+        if conflict:
+            print(f"エラー: {conflict}", file=sys.stderr)
+            return EXIT_INVALID_INPUT
     try:
         beats_per_bar, beat_unit = parse_time_signature(args.time_signature)
     except ValueError as e:
@@ -214,7 +291,10 @@ def _run(argv: list[str] | None, stack: contextlib.ExitStack) -> int:
     output_path = None
     debug_dir = None
     try:
-        input_path = validate_audio_path(args.input, max_size_bytes=max_size)
+        if args.from_notes:
+            input_path = validate_notes_path(args.from_notes, max_size_bytes=max_size)
+        else:
+            input_path = validate_audio_path(args.input, max_size_bytes=max_size)
         if args.output:
             output_path = validate_output_path(args.output, input_path=input_path, force=args.force)
         if args.debug_dir:
@@ -230,8 +310,15 @@ def _run(argv: list[str] | None, stack: contextlib.ExitStack) -> int:
     if args.bpm is not None and not is_valid_bpm(args.bpm):
         print(f"エラー: --bpm は {MIN_BPM:g}〜{MAX_BPM:g} の範囲で指定してください", file=sys.stderr)
         return EXIT_INVALID_INPUT
+    notes_from_csv = None
+    if args.from_notes:
+        try:
+            notes_from_csv = read_notes_csv(input_path)
+        except InputValidationError as e:
+            print(f"エラー: {e}", file=sys.stderr)
+            return EXIT_INVALID_INPUT
     work_input = str(input_path)  # 検証済みの解決パス。区間指定があるときは、切り出した一時WAVに差し替える
-    if args.start is not None or args.end is not None:
+    if notes_from_csv is None and (args.start is not None or args.end is not None):
         try:
             work_input = str(stack.enter_context(trimmed_wav(input_path, args.start, args.end)))
         except InputValidationError as e:
@@ -241,56 +328,14 @@ def _run(argv: list[str] | None, stack: contextlib.ExitStack) -> int:
 
     raw_notes: list = []
     silent_regions: list = []
-    try:
-        # 一時ファイルは with を抜ける時（成功・失敗とも）に削除される
-        progress(PROGRESS_SEPARATE_START)
-        with separated_bass(work_input, max_size_bytes=max_size) as bass_wav:
-            progress(PROGRESS_SEPARATE_DONE)
-            try:
-                progress(PROGRESS_TRANSCRIBE_START)
-                # 分離ステムは自前の出力（入力より大きくなりうる）なのでサイズ上限は掛けない
-                if debug_dir is None:
-                    notes = transcribe(
-                        bass_wav, max_size_bytes=sys.maxsize, engine=args.engine, **tuning_kwargs, **fold_kwargs
-                    )
-                else:
-                    save_bass_wav(debug_dir, bass_wav)  # 一時ディレクトリが消える前に退避
-                    notes = transcribe(
-                        bass_wav,
-                        max_size_bytes=sys.maxsize,
-                        raw_out=raw_notes,
-                        engine=args.engine,
-                        **tuning_kwargs,
-                        **fold_kwargs,
-                    )
-                try:
-                    rms, hop_seconds = measure_rms(bass_wav)
-                    silent_regions = find_silent_regions(rms, hop_seconds)
-                    notes = drop_notes_in_silence(notes, silent_regions)
-                except Exception as e:  # 音量を測れなくても、ゲート無しで続行する
-                    print(
-                        f"警告: ベースの音量を測定できず、無音区間の除去を省略しました: {e}",
-                        file=sys.stderr,
-                    )
-                clear_audio_cache()  # ステムの波形は音量測定までで用済み
-                progress(PROGRESS_TRANSCRIBE_DONE)
-            except OSError as e:
-                if debug_dir is None:
-                    raise
-                print(f"エラー: デバッグ用ファイルを書き込めません: {e}", file=sys.stderr)
-                return EXIT_OUTPUT_FAILED
-            except (TranscriptionError, InputValidationError) as e:
-                print(f"エラー: 音程検出に失敗しました: {e}", file=sys.stderr)
-                return EXIT_TRANSCRIPTION_FAILED
-    except SeparationError as e:
-        print(f"エラー: 音源分離に失敗しました: {e}", file=sys.stderr)
-        return EXIT_SEPARATION_FAILED
-    except InputValidationError as e:
-        print(f"エラー: {e}", file=sys.stderr)
-        return EXIT_INVALID_INPUT
-    except Exception as e:
-        print(f"エラー: 音源の処理中に予期しない問題が起きました: {e}", file=sys.stderr)
-        return EXIT_UNEXPECTED
+    if notes_from_csv is not None:
+        notes = notes_from_csv  # 分離・音程検出は行わない
+    else:
+        notes, code = _separate_and_transcribe(
+            work_input, args, tuning_kwargs, fold_kwargs, debug_dir, max_size, progress, raw_notes, silent_regions
+        )
+        if notes is None:
+            return code
 
     if not notes:
         # 終了コードは 0 のまま（TABは出力する）。気づけるように警告だけ出す

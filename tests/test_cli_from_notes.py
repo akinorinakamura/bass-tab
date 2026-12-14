@@ -1,0 +1,83 @@
+import pytest
+
+from bass_tab import cli, debug_output
+from bass_tab.models import Note
+
+NOTES = [Note(start=0.0, duration=0.5, midi=33), Note(start=0.5, duration=0.25, midi=40)]
+
+
+@pytest.fixture
+def forbidden(monkeypatch):
+    """分離・検出・テンポ検出が呼ばれたら失敗させる。"""
+
+    def boom(*a, **kw):
+        raise AssertionError("--from-notes では呼ばれないはず")
+
+    monkeypatch.setattr(cli, "separated_bass", boom)
+    monkeypatch.setattr(cli, "transcribe", boom)
+    monkeypatch.setattr(cli, "detect_tempo", boom)
+
+
+@pytest.fixture
+def notes_csv(tmp_path):
+    p = tmp_path / "notes_clean.csv"
+    debug_output.write_notes_clean(p, NOTES)
+    return p
+
+
+def test_round_trip_csv(notes_csv):
+    assert debug_output.read_notes_csv(notes_csv) == NOTES
+
+
+def test_from_notes_matches_normal_run(notes_csv, tmp_path, forbidden):
+    out = tmp_path / "out.txt"
+    assert cli.main(["--from-notes", str(notes_csv), "--bpm", "100", "-o", str(out), "-q"]) == 0
+    expected = cli.to_text_tab(
+        *_fingering(), bpm=100.0, offset=0.0, beat_times=[], beats_per_bar=4, beat_unit=4, bpm_auto=False
+    )
+    assert out.read_text(encoding="utf-8") == expected
+
+
+def _fingering():
+    r = cli.assign_fingering(NOTES)
+    return r.assignments, r.unplayable
+
+
+def test_input_and_from_notes_conflict(notes_csv, tmp_path, forbidden, capsys):
+    assert cli.main(["a.wav", "--from-notes", str(notes_csv), "--bpm", "100"]) == cli.EXIT_INVALID_INPUT
+    assert "同時" in capsys.readouterr().err
+
+
+def test_bpm_required(notes_csv, forbidden, capsys):
+    assert cli.main(["--from-notes", str(notes_csv)]) == cli.EXIT_INVALID_INPUT
+    assert "--bpm" in capsys.readouterr().err
+
+
+def test_missing_and_non_csv_and_parent_refs(tmp_path, forbidden, capsys):
+    txt = tmp_path / "n.txt"
+    txt.write_text("x")
+    for path in (tmp_path / "none.csv", txt, tmp_path / ".." / "x.csv"):
+        assert cli.main(["--from-notes", str(path), "--bpm", "100"]) == cli.EXIT_INVALID_INPUT
+        assert "エラー" in capsys.readouterr().err
+
+
+@pytest.mark.parametrize(
+    "content",
+    [
+        "start,end\n0.0,0.5\n",
+        "start,end,midi\n-0.5,0.5,33\n",
+        "start,end,midi\n0.5,0.2,33\n",
+        "start,end,midi\nabc,0.5,33\n",
+        "start,end,midi\n0.0,0.5,300\n",
+    ],
+)
+def test_bad_csv_rejected(tmp_path, forbidden, capsys, content):
+    p = tmp_path / "bad.csv"
+    p.write_text(content, encoding="utf-8")
+    assert cli.main(["--from-notes", str(p), "--bpm", "100"]) == cli.EXIT_INVALID_INPUT
+    assert "エラー" in capsys.readouterr().err
+
+
+def test_output_same_as_notes_csv_rejected(notes_csv, forbidden):
+    code = cli.main(["--from-notes", str(notes_csv), "--bpm", "100", "-o", str(notes_csv), "--force"])
+    assert code == cli.EXIT_INVALID_INPUT
