@@ -127,9 +127,14 @@ def _separate_and_transcribe(
     """分離 → 音程検出 → 無音除去。成功時は (ノート列, 0)、失敗時は (None, 終了コード)。"""
     try:
         # 一時ファイルは with を抜ける時（成功・失敗とも）に削除される
-        progress(PROGRESS_SEPARATE_START)
-        with separated_bass(work_input, max_size_bytes=max_size) as bass_wav:
-            progress(PROGRESS_SEPARATE_DONE)
+        if args.no_separate:
+            bass_source = contextlib.nullcontext(work_input)  # 入力をそのままベース単体として扱う
+        else:
+            progress(PROGRESS_SEPARATE_START)
+            bass_source = separated_bass(work_input, max_size_bytes=max_size)
+        with bass_source as bass_wav:
+            if not args.no_separate:
+                progress(PROGRESS_SEPARATE_DONE)
             try:
                 progress(PROGRESS_TRANSCRIBE_START)
                 # 分離ステムは自前の出力（入力より大きくなりうる）なのでサイズ上限は掛けない
@@ -249,6 +254,12 @@ def _run(argv: list[str] | None, stack: contextlib.ExitStack) -> int:
         metavar="SEC",
         help="処理を終える位置（秒）。省略時は曲の末尾",
     )
+    parser.add_argument(
+        "--no-separate",
+        action="store_true",
+        help="音源分離を行わず、入力WAVをベース単体のものとして扱う（ベース単体のWAV用。"
+        "--debug-dir の bass.wav の再利用など。全曲ミックスを渡すと精度が落ちる）",
+    )
     parser.add_argument("--quiet", "-q", action="store_true", help="進捗表示を出さない")
     parser.add_argument("--version", action="version", version=__version__)
     args = parser.parse_args(argv)
@@ -265,6 +276,8 @@ def _run(argv: list[str] | None, stack: contextlib.ExitStack) -> int:
             conflict = "--from-notes と --debug-dir は同時に指定できません"
         elif args.start is not None or args.end is not None:
             conflict = "--from-notes と --start / --end は同時に指定できません"
+        elif args.no_separate:
+            conflict = "--from-notes と --no-separate は同時に指定できません"
         if conflict:
             print(f"エラー: {conflict}", file=sys.stderr)
             return EXIT_INVALID_INPUT
