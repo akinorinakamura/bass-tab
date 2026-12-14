@@ -1,5 +1,6 @@
 """コマンドラインの入口。検証 → 分離 → 音程検出 → 割り当て → TAB出力 をつなぐ。"""
 import argparse
+import math
 import sys
 
 from . import __version__
@@ -25,6 +26,17 @@ EXIT_TRANSCRIPTION_FAILED = 4
 EXIT_OUTPUT_FAILED = 5
 
 
+def _positive_finite_float(text: str) -> float:
+    """argparse の type 用。有限の正の数だけを受け付ける。"""
+    try:
+        value = float(text)
+    except ValueError:
+        raise argparse.ArgumentTypeError(f"数値で指定してください: {text!r}") from None
+    if not math.isfinite(value) or value <= 0:
+        raise argparse.ArgumentTypeError(f"0 より大きい有限の数で指定してください: {text!r}")
+    return value
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(prog="bass-tab", description="WAV からベースのTAB譜を作る")
     parser.add_argument("input", nargs="?", help="入力のWAVファイル")
@@ -41,7 +53,7 @@ def main(argv: list[str] | None = None) -> int:
     )
     parser.add_argument(
         "--max-size-mb",
-        type=float,
+        type=_positive_finite_float,
         default=DEFAULT_MAX_SIZE_BYTES / (1024 * 1024),
         help="入力ファイルのサイズ上限（MB、既定: %(default)s）",
     )
