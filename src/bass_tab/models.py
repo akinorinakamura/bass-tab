@@ -75,6 +75,11 @@ def string_names_for(tuning: tuple[int, ...]) -> list[str]:
     return [_PITCH_CLASS_NAMES[m % 12] for m in reversed(tuning)]
 
 
+def midi_to_note_name(midi: int) -> str:
+    """MIDI 番号を音名にする（C-1 = 0、E1 = 28。note_name_to_midi の逆。変化記号は # を使う）。"""
+    return f"{_PITCH_CLASS_NAMES[midi % 12]}{midi // 12 - 1}"
+
+
 @dataclass(frozen=True)
 class Note:
     start: float  # 開始時刻（秒）

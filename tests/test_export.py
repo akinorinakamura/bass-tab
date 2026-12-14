@@ -185,3 +185,33 @@ def test_same_string_same_column_collision_is_reported():
 def test_same_column_different_strings_not_collision():
     out = to_text_tab([TabNote(0.0, 28, 0, 0), TabNote(0.03, 33, 1, 0)])
     assert "割当不可" not in out
+
+
+# --- ヘッダ行 ---
+
+from bass_tab.export import format_header
+from bass_tab.models import FIVE_STRING_TUNING
+
+
+def test_header_default():
+    assert format_header(120) == "# BPM: 120 / 拍子: 4/4 / 調弦: E1 A1 D2 G2"
+
+
+def test_header_auto_note_only_when_auto():
+    assert "自動検出" not in format_header(120)
+    auto = format_header(120, bpm_auto=True)
+    assert "自動検出" in auto and "--bpm" in auto
+
+
+def test_header_time_signature_and_tunings():
+    assert "拍子: 6/8" in format_header(90, 6, 8)
+    assert "調弦: B0 E1 A1 D2 G2" in format_header(90, tuning=FIVE_STRING_TUNING)
+    assert "調弦: D1 A1 D2 G2" in format_header(90, tuning=(26, 33, 38, 43))
+
+
+def test_to_text_tab_first_line_is_header_and_body_unchanged():
+    notes = [TabNote(0.0, 28, 0, 0)]
+    out = to_text_tab(notes, bpm=120)
+    first, _, body = out.partition("\n")
+    assert first == format_header(120)
+    assert body.splitlines()[0].strip() == "1"  # 小節番号行以降は従来どおり

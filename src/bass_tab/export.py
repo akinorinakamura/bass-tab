@@ -13,7 +13,7 @@ from __future__ import annotations
 import bisect
 import math
 
-from bass_tab.models import STANDARD_STRING_NAMES, Assignment, Note
+from bass_tab.models import STANDARD_STRING_NAMES, STANDARD_TUNING, Assignment, Note, midi_to_note_name
 
 # 弦番号は models.py の規約（1 = 最も高い弦）。弦名は高い弦から並べる
 STRING_NAMES = list(reversed(STANDARD_STRING_NAMES))
@@ -40,6 +40,24 @@ def _beat_position(t: float, beats: list[float], bpm: float) -> float:
     return i + (t - beats[i]) / (beats[i + 1] - beats[i])
 
 
+def format_header(
+    bpm: float,
+    beats_per_bar: int = 4,
+    beat_unit: int = 4,
+    tuning: tuple[int, ...] | None = None,
+    bpm_auto: bool = False,
+) -> str:
+    """TAB の先頭に付ける1行のコメント（純粋関数）。調弦は低い弦から順に固定。
+
+    ``bpm_auto`` が True のときだけ、自動検出の注記を添える。
+    """
+    names = " ".join(midi_to_note_name(m) for m in (tuning if tuning is not None else STANDARD_TUNING))
+    line = f"# BPM: {bpm:g} / 拍子: {beats_per_bar}/{beat_unit} / 調弦: {names}"
+    if bpm_auto:
+        line += "（自動検出。倍・半分に見える場合は --bpm で指定）"
+    return line
+
+
 def to_text_tab(
     assignments: list[Assignment],
     unplayable: list[Note] | None = None,
@@ -50,8 +68,13 @@ def to_text_tab(
     string_names: list[str] | None = None,
     offset: float = 0.0,
     beat_times: list[float] | None = None,
+    tuning: tuple[int, ...] | None = None,
+    bpm_auto: bool = False,
 ) -> str:
-    """割り当て結果を ASCII TAB（高い弦から順）に変換する。
+    """割り当て結果を ASCII TAB（高い弦から順）に変換する。先頭に「#」のヘッダ行（BPM・拍子・調弦）を付ける。
+
+    ``tuning`` は低い弦から順の開放弦 MIDI 番号（ヘッダ表示用。省略時は標準4弦）。
+    ``bpm_auto`` は BPM を自動検出したかどうか（ヘッダの注記に使う）。
 
     ``assignments`` / ``unplayable`` は ``assign_fingering`` の結果をそのまま渡せる。
     ``string_names`` は高い弦から順（string=1 が先頭）。
@@ -124,7 +147,7 @@ def to_text_tab(
         width += w
     lines_of_bars.append(cur)
 
-    out: list[str] = []
+    out: list[str] = [format_header(bpm, beats_per_bar, beat_unit, tuning, bpm_auto)]
     for group in lines_of_bars:
         # 小節番号行（1始まり）。各小節の先頭の列の上に置く。次の番号と重ならないよう小節幅に収める
         number_line = " " * prefix

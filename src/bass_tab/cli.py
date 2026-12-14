@@ -297,6 +297,7 @@ def _run(argv: list[str] | None, stack: contextlib.ExitStack) -> int:
         export_kwargs = {}
         if tuning is not None:
             export_kwargs["string_names"] = string_names_for(tuning)
+            export_kwargs["tuning"] = tuning
         result = assign_fingering(notes, **tuning_kwargs)
         tab = to_text_tab(
             result.assignments,
@@ -306,6 +307,7 @@ def _run(argv: list[str] | None, stack: contextlib.ExitStack) -> int:
             beat_times=beats,
             beats_per_bar=beats_per_bar,
             beat_unit=beat_unit,
+            bpm_auto=args.bpm is None,
             **export_kwargs,
         )
         progress(PROGRESS_FINGERING_DONE)

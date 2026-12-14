@@ -570,3 +570,17 @@ def test_invalid_time_signature_exits_2(wav, tmp_root, mocks, capsys, value):
     err = capsys.readouterr().err
     assert "--time-signature" in err
     assert "Traceback" not in err
+
+
+def test_header_marks_auto_detected_bpm(wav, tmp_root, mocks, capsys):
+    assert cli.main([str(wav), "-q"]) == 0
+    first = capsys.readouterr().out.splitlines()[0]
+    assert first.startswith("# BPM: 100 /") and "自動検出" in first
+
+
+def test_header_no_auto_note_with_manual_bpm_and_five_strings(wav, tmp_root, mocks, capsys, monkeypatch):
+    monkeypatch.setattr(cli, "transcribe", lambda p, **kw: [Note(start=0.0, duration=0.5, midi=33)])
+    assert cli.main([str(wav), "-q", "--bpm", "90", "--strings", "5"]) == 0
+    first = capsys.readouterr().out.splitlines()[0]
+    assert first.startswith("# BPM: 90 /") and "自動検出" not in first
+    assert "調弦: B0 E1 A1 D2 G2" in first
