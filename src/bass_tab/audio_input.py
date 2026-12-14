@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import os
 import struct
+import tempfile
 from pathlib import Path
 
 # サイズ上限の既定値（バイト）。200MB
@@ -113,6 +114,30 @@ def validate_output_path(
     if target.exists() and not force:
         raise InputValidationError(f"出力先に既にファイルがあります（上書きするには --force）: {raw}")
     return target
+
+
+def write_output_atomic(
+    path: str | os.PathLike[str],
+    text: str,
+    input_path: str | os.PathLike[str] | None = None,
+    force: bool = False,
+) -> None:
+    """出力先を書き込み直前に再検証し、同じディレクトリの一時ファイル経由で置き換える。
+
+    書き込みに失敗しても既存ファイルは壊れず、一時ファイルも残らない。
+    """
+    target = validate_output_path(path, input_path=input_path, force=force)
+    fd, tmp_name = tempfile.mkstemp(dir=target.parent, prefix=f".{target.name}.", suffix=".tmp")
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8") as f:
+            f.write(text)
+        os.replace(tmp_name, target)
+    except BaseException:
+        try:
+            os.unlink(tmp_name)
+        except OSError:
+            pass
+        raise
 
 
 DEBUG_FILE_NAMES = ("bass.wav", "notes_raw.csv", "notes_clean.csv", "notes.mid", "summary.txt")

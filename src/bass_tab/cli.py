@@ -11,6 +11,7 @@ from .audio_input import (
     validate_audio_path,
     validate_debug_dir,
     validate_output_path,
+    write_output_atomic,
 )
 from .debug_output import save_bass_wav, write_debug_files
 from .export import to_text_tab
@@ -163,7 +164,10 @@ def main(argv: list[str] | None = None) -> int:
 
     if output_path is not None:
         try:
-            output_path.write_text(tab, encoding="utf-8")
+            write_output_atomic(output_path, tab, input_path=input_path, force=args.force)
+        except InputValidationError as e:
+            print(f"エラー: {e}", file=sys.stderr)
+            return EXIT_INVALID_INPUT
         except OSError as e:
             print(f"エラー: 出力ファイルを書き込めません: {e}", file=sys.stderr)
             return EXIT_OUTPUT_FAILED
