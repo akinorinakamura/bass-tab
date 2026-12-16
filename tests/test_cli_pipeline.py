@@ -398,6 +398,38 @@ def test_debug_dir_saves_files(wav, tmp_path, tmp_root, debug_mocks):
     assert list(tmp_root.iterdir()) == []
 
 
+def test_debug_midi_failure_warns_and_still_outputs_tab(wav, tmp_path, tmp_root, debug_mocks, monkeypatch, capsys):
+    import bass_tab.debug_output as debug_output
+
+    def boom(path, notes):
+        raise ValueError("bad midi")
+
+    monkeypatch.setattr(debug_output, "write_midi", boom)
+    d = tmp_path / "dbg"
+    out = tmp_path / "o.txt"
+    assert cli.main([str(wav), "--debug-dir", str(d), "-o", str(out)]) == 0
+    assert out.read_text(encoding="utf-8").strip()
+    assert "警告" in capsys.readouterr().err
+    assert "notes.mid の保存に失敗" in (d / "summary.txt").read_text(encoding="utf-8")
+
+
+def test_main_catches_unexpected_exception(monkeypatch, capsys):
+    def boom(argv, stack):
+        raise RuntimeError("kaboom")
+
+    monkeypatch.setattr(cli, "_run", boom)
+    assert cli.main(["x.wav"]) == cli.EXIT_UNEXPECTED
+    assert "エラー:" in capsys.readouterr().err
+
+
+def test_main_keyboard_interrupt_still_130(monkeypatch):
+    def boom(argv, stack):
+        raise KeyboardInterrupt
+
+    monkeypatch.setattr(cli, "_run", boom)
+    assert cli.main(["x.wav"]) == cli.EXIT_INTERRUPTED
+
+
 def test_no_debug_dir_saves_nothing(wav, tmp_path, tmp_root, debug_mocks):
     assert cli.main([str(wav), "-o", str(tmp_path / "o.txt")]) == 0
     assert sorted(p.name for p in tmp_path.iterdir()) == ["o.txt", "song.wav", "tmproot"]
