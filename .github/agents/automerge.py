@@ -157,3 +157,57 @@ def approve_owner_issues() -> int:
         lib.mark_work(f"approve #{it['number']}")
         count += 1
     return count
+
+
+def issue_size(labels: set[str]) -> str:
+    for name in labels:
+        if name.startswith("size:"):
+            return name.split(":", 1)[1].strip().upper()[:1]
+    return ""
+
+
+def issue_severity(body: str) -> str:
+    """監査Issueの本文（propose.issue_body の形式）から「## 重要度」の値を取り出す。"""
+    m = re.search(r"^##\s*重要度\s*\n+\s*(\S+)", body or "", re.M)
+    return m.group(1).strip().lower() if m else ""
+
+
+def approve_backlog() -> int:
+    """起票時に1日の上限で自動承認されなかった提案・指摘を、上限が空いたら古い順に承認する。
+
+    自動承認は起票した瞬間にしか行われないため、上限に達した後の起票分が残り続け、
+    未承認の在庫が max_open を埋めて補充も止まる（＝開発が止まる）ことがある。その取りこぼしを拾う。
+    """
+    aa = lib.CONFIG.get("auto_approve") or {}
+    if not aa.get("enabled"):
+        return 0
+    entries, _ = lib.load_state()
+    left = lib.auto_approve_left(entries)
+    if left <= 0:
+        return 0
+    labels_ok = set(aa.get("labels", []))
+    items = lib.gh_json("issue", "list", "--state", "open", "--json", "number,author,labels,body,createdAt",
+                        "--limit", "100") or []
+    skip = {"approved", "no-agent", lib.CONTROL_LABEL, "agent:failed", "agent:pr-open", "agent:in-progress"}
+    count = 0
+    for it in sorted(items, key=lambda i: i.get("createdAt", "")):
+        if count >= left:
+            break
+        if (it.get("author") or {}).get("login") not in lib.BOT_LOGINS:
+            continue  # エージェント自身の起票だけが対象（他人のIssueは自動承認しない）
+        names = {lb["name"] for lb in it.get("labels", [])}
+        if names & skip:
+            continue
+        kind = next((n for n in sorted(names) if n in labels_ok), "")
+        if not kind or not lib.auto_approve_eligible(kind, issue_size(names), issue_severity(it.get("body", ""))):
+            continue
+        number = str(it["number"])
+        lib.gh("issue", "edit", number, "--add-label", "approved", check=False)
+        lib.gh("issue", "comment", number, "--body",
+               "🤖 自動承認しました（設定：auto_approve。上限で承認されていなかった分の取りこぼし）。"
+               "実装させたくない場合は `approved` を外すか、クローズしてください。", check=False)
+        lib.append_state({"kind": "auto_approve", "issue": int(number), "run": lib.run_url()})
+        lib.log(f"承認待ちのまま残っていた #{number} を自動承認しました")
+        lib.mark_work(f"approve #{number}")
+        count += 1
+    return count

@@ -41,8 +41,8 @@
     "enabled": true,
     "labels": ["proposal", "audit"],
     "sizes": ["S", "M"],
-    "skip_severities": ["low"],
-    "max_per_day": 10,
+    "skip_severities": [],
+    "max_per_day": 20,
     "owner_issues": true
   },
 

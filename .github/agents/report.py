@@ -149,7 +149,7 @@ def daily_comment(summary: dict, queue: dict) -> str:
             f"**この24時間にマージされた成果（{len(merged)}件）**\n{merged_md}\n\n"
             f"- 人間の確認待ちのPR（agent:needs-human）：{queue.get('needs_human', 0)} 件\n"
             f"- 週の使用：${st['week']:.2f} / ${st['week_budget']:.2f}（{pct(st['week'], st['week_budget'])}）\n"
-            f"- 未承認の提案 {queue['proposal']}・指摘 {queue['audit']}（size:L や low のもの）／開いているPR {queue['prs']}\n"
+            f"- 未承認の提案 {queue['proposal']}・指摘 {queue['audit']}（size:L など自動承認の対象外のもの）／開いているPR {queue['prs']}\n"
             f"- 実装待ちキュー：{queue['approved']} 件　／　24時間の失敗：{summary['fails_24h']} 件\n"
             + ("\n⚠️ 実装待ちが0件です。提案を承認しないと開発エージェントの枠が余ります。" if queue["approved"] == 0 else "")
             + (f"\n⚠️ 未マージのPRが上限（{limit}件）に達しているため、新しい実装を止めています。PRを確認・マージしてください。"
