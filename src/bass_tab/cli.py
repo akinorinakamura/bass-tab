@@ -566,7 +566,7 @@ def _run(argv: list[str] | None, stack: contextlib.ExitStack) -> int:
             **export_kwargs,
         )
         if output_path is not None and output_path.suffix.lower() in (".mid", ".midi"):
-            tab = to_midi_bytes(notes, bpm)  # ノート0件は ValueError → 下で作成失敗として扱う
+            tab = to_midi_bytes(notes, bpm, offset)  # ノート0件は ValueError → 下で作成失敗として扱う
         progress(PROGRESS_FINGERING_DONE)
     except Exception as e:
         print(f"エラー: TAB譜の作成に失敗しました: {e}", file=sys.stderr)

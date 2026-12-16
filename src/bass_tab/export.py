@@ -325,25 +325,41 @@ def _vlq(value: int) -> bytes:
     return bytes(reversed(out))
 
 
-def to_midi_bytes(notes: list[Note], bpm: float) -> bytes:
+def to_midi_bytes(notes: list[Note], bpm: float, offset: float = 0.0) -> bytes:
     """ノート列を標準MIDI（SMF format 0、1トラック）のバイト列にする（純粋関数、依存なし）。
 
     テンポは ``bpm`` の一定値。時刻（秒）は ``bpm`` で tick に直す（分解能 480 tick/4分音符）。
+    ``offset`` は最初のビートの時刻（秒）。to_text_tab と同じく、この時刻が tick 0（小節頭）になる。
+    同じ高さのノートが重なるときは、先のノートの終了を次の開始までに切り詰める。
     ノートが0件なら ValueError。
     """
     if not (math.isfinite(bpm) and bpm > 0):
         raise ValueError("bpm は正の数にしてください")
+    if not math.isfinite(offset):
+        raise ValueError("offset は有限の数にしてください")
     if not notes:
         raise ValueError("MIDIに書き出すノートがありません")
     tick_per_sec = bpm / 60.0 * MIDI_TICKS_PER_QUARTER
-    events: list[tuple[int, int, int]] = []  # (tick, 0=off / 1=on, ノート番号)。同tickはoffが先
+    spans: list[list[int]] = []  # [on, off, ノート番号]
     for n in notes:
         if not 0 <= n.midi <= 127:
             raise ValueError(f"MIDIノート番号が範囲外です: {n.midi}")
-        on = max(0, round(n.start * tick_per_sec))
-        off = max(on + 1, round((n.start + max(n.duration, 0.0)) * tick_per_sec))
-        events.append((on, 1, n.midi))
-        events.append((off, 0, n.midi))
+        on = max(0, round((n.start - offset) * tick_per_sec))
+        off = max(on + 1, round((n.start - offset + max(n.duration, 0.0)) * tick_per_sec))
+        spans.append([on, off, n.midi])
+    # 同じ高さの重なりは、先のノートの終了を次の開始までに切り詰める（後のノートが途中で切れないように）
+    by_midi: dict[int, list[list[int]]] = {}
+    for sp in spans:
+        by_midi.setdefault(sp[2], []).append(sp)
+    for group in by_midi.values():
+        group.sort(key=lambda sp: sp[0])
+        for cur, nxt in zip(group, group[1:]):
+            if cur[1] > nxt[0]:
+                cur[1] = max(cur[0] + 1, nxt[0])
+    events: list[tuple[int, int, int]] = []  # (tick, 0=off / 1=on, ノート番号)。同tickはoffが先
+    for on, off, midi in spans:
+        events.append((on, 1, midi))
+        events.append((off, 0, midi))
     events.sort()
     track = bytearray()
     track += _vlq(0) + b"\xff\x51\x03" + round(60_000_000 / bpm).to_bytes(3, "big")
