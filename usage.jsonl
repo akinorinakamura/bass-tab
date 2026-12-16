@@ -350,3 +350,4 @@
 {"kind": "merge", "pr": 152, "title": "[agent] #135 [指摘] --max-size-mb が巨大値だと未処理例外", "run": "https://github.com/akinorinakamura/bass-tab/actions/runs/49686591978", "ts": "2026-12-16T00:49:21Z"}
 {"kind": "usage", "role": "developer", "cost": 0.1197815, "tokens": 20693, "turns": 11, "ok": true, "limit_hit": false, "subtype": "success", "ref": "issue#136", "run": "https://github.com/akinorinakamura/bass-tab/actions/runs/49687045000", "ts": "2026-12-16T00:50:56Z"}
 {"kind": "usage", "role": "reviewer", "cost": 0.0649084, "tokens": 14013, "turns": 2, "ok": true, "limit_hit": false, "subtype": "success", "ref": "issue#136", "run": "https://github.com/akinorinakamura/bass-tab/actions/runs/49687045000", "ts": "2026-12-16T00:51:11Z"}
+{"kind": "merge", "pr": 153, "title": "[agent] #136 [指摘] デバッグ書き込み以外のOSErrorを誤報告", "run": "https://github.com/akinorinakamura/bass-tab/actions/runs/49687045000", "ts": "2026-12-16T00:51:25Z"}
