@@ -371,3 +371,4 @@
 {"kind": "merge", "pr": 160, "title": "[agent] #157 [提案] 曲全体の移動が最小になる運指（DP化）", "run": "https://github.com/akinorinakamura/bass-tab/actions/runs/49728166999", "ts": "2026-12-16T05:44:18Z"}
 {"kind": "usage", "role": "developer", "cost": 0.3026221, "tokens": 51172, "turns": 28, "ok": true, "limit_hit": false, "subtype": "success", "ref": "issue#158", "run": "https://github.com/akinorinakamura/bass-tab/actions/runs/49728918968", "ts": "2026-12-16T05:46:45Z"}
 {"kind": "usage", "role": "reviewer", "cost": 0.13309100000000001, "tokens": 26209, "turns": 6, "ok": true, "limit_hit": false, "subtype": "success", "ref": "issue#158", "run": "https://github.com/akinorinakamura/bass-tab/actions/runs/49728918968", "ts": "2026-12-16T05:47:10Z"}
+{"kind": "merge", "pr": 161, "title": "[agent] #158 [提案] 半音単位で移調する --transpose オプション", "run": "https://github.com/akinorinakamura/bass-tab/actions/runs/49728918968", "ts": "2026-12-16T05:47:24Z"}
