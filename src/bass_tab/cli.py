@@ -26,7 +26,14 @@ from .fingering import assign_fingering, find_hard_passages
 from .models import STRING_COUNT_PRESETS, TUNING_PRESETS, parse_tuning, string_names_for
 from .separate import SeparationError, separated_bass
 from .tempo import MAX_BPM, MIN_BPM, check_tempo, detect_tempo, format_tempo_warning, is_valid_bpm
-from .transcribe import DEFAULT_ENGINE, ENGINES, TranscribeStats, TranscriptionError, transcribe
+from .transcribe import (
+    DEFAULT_ENGINE,
+    ENGINES,
+    TranscribeStats,
+    TranscriptionError,
+    drop_low_confidence,
+    transcribe,
+)
 
 TIME_SIGNATURE_UNITS = (1, 2, 4, 8, 16)  # export.py の制約に合わせる
 
@@ -77,6 +84,17 @@ def _non_negative_finite_float(text: str) -> float:
         raise argparse.ArgumentTypeError(f"数値で指定してください: {text!r}") from None
     if not math.isfinite(value) or value < 0:
         raise argparse.ArgumentTypeError(f"0 以上の有限の数（秒）で指定してください: {text!r}")
+    return value
+
+
+def _unit_interval_float(text: str) -> float:
+    """argparse の type 用。0〜1 の有限の数だけを受け付ける（nan は不可）。"""
+    try:
+        value = float(text)
+    except ValueError:
+        raise argparse.ArgumentTypeError(f"数値で指定してください: {text!r}") from None
+    if not (math.isfinite(value) and 0 <= value <= 1):
+        raise argparse.ArgumentTypeError(f"0〜1 の数で指定してください: {text!r}")
     return value
 
 
@@ -237,6 +255,14 @@ def _run(argv: list[str] | None, stack: contextlib.ExitStack) -> int:
         help="音程検出の方式（既定: %(default)s。単音の基音追跡。basic-pitch は従来の方式）",
     )
     parser.add_argument(
+        "--min-confidence",
+        type=_unit_interval_float,
+        default=0.0,
+        metavar="X",
+        help="音の確からしさ（0〜1）がこれ未満のノートを除く（既定: %(default)s = 除かない。"
+        "確からしさは pYIN 方式のときだけ付く）",
+    )
+    parser.add_argument(
         "--strings",
         type=int,
         help=f"弦数のプリセット（{', '.join(map(str, STRING_COUNT_PRESETS))}）。5弦は B0 E1 A1 D2 G2",
@@ -384,6 +410,8 @@ def _run(argv: list[str] | None, stack: contextlib.ExitStack) -> int:
         if notes is None:
             return code
 
+    notes, low_confidence_count = drop_low_confidence(notes, args.min_confidence)
+
     if not notes:
         # 終了コードは 0 のまま（TABは出力する）。気づけるように警告だけ出す
         print(WARNING_NO_NOTES, file=sys.stderr)
@@ -488,6 +516,7 @@ def _run(argv: list[str] | None, stack: contextlib.ExitStack) -> int:
                 string_range=(min(strings), max(strings)) if strings else None,
                 out_of_range_count=stats.out_of_range,
                 octave_folded_count=stats.octave_folded,
+                low_confidence_count=low_confidence_count,
             ),
             file=sys.stderr,
         )

@@ -147,11 +147,13 @@ def segment_notes(
     onset_frames: Sequence[int],
     hop_seconds: float,
     min_duration: float = DEFAULT_MIN_DURATION,
+    confidences: Sequence[float] | None = None,
 ) -> tuple[list[Note], list[Note]]:
     """フレームごとの MIDI 番号（None = 音なし）を音符に区切る（純粋関数）。
 
     MIDI 番号が変わった所、またはオンセットのフレームで区切る。
     ``(min_duration 以上の音符, 短い断片も含む全ての音符)`` を返す。
+    ``confidences``（フレームごとの有声確率）を渡すと、各音符の confidence に区間の平均（0〜1）を入れる。
     """
     onsets = set(onset_frames)
     segments: list[Note] = []
@@ -160,7 +162,11 @@ def segment_notes(
     for i in range(len(midis) + 1):
         m = midis[i] if i < len(midis) else None
         if cur_midi is not None and (m != cur_midi or i in onsets):
-            segments.append(Note(cur_start * hop_seconds, (i - cur_start) * hop_seconds, cur_midi))
+            conf = None
+            if confidences is not None:
+                vals = [min(1.0, max(0.0, float(c))) if math.isfinite(c) else 0.0 for c in confidences[cur_start:i]]
+                conf = sum(vals) / len(vals) if vals else None
+            segments.append(Note(cur_start * hop_seconds, (i - cur_start) * hop_seconds, cur_midi, conf))
             cur_midi = None
         if cur_midi is None and m is not None:
             cur_midi, cur_start = m, i
@@ -190,7 +196,7 @@ def detect_notes(
         fmin, fmax = librosa.note_to_hz(FMIN_NOTE), librosa.note_to_hz(FMAX_NOTE)
     else:
         fmin, fmax = librosa.midi_to_hz(span[0]), librosa.midi_to_hz(span[1])
-    f0, voiced, _ = librosa.pyin(
+    f0, voiced, voiced_prob = librosa.pyin(
         y,
         fmin=fmin,
         fmax=fmax,
@@ -215,7 +221,10 @@ def detect_notes(
             midis.append(None)
     onset_frames = librosa.onset.onset_detect(y=y, sr=sr, hop_length=HOP_LENGTH, backtrack=True)
     onsets = [int(f) for f in np.atleast_1d(onset_frames)]
-    return segment_notes(smooth_midis(midis, onset_frames=onsets), onsets, HOP_LENGTH / sr, min_duration)
+    confidences = None if voiced_prob is None else [float(voiced_prob[i]) for i in range(n)]
+    return segment_notes(
+        smooth_midis(midis, onset_frames=onsets), onsets, HOP_LENGTH / sr, min_duration, confidences
+    )
 
 
 def transcribe_pyin(
@@ -239,5 +248,5 @@ def transcribe_pyin(
     except Exception as e:
         raise TranscriptionError(f"pYIN が失敗しました: {e}") from e
     if raw_out is not None:
-        raw_out.extend(RawNote(n.start, n.start + n.duration, n.midi, 1.0) for n in everything)
+        raw_out.extend(RawNote(n.start, n.start + n.duration, n.midi, 1.0, n.confidence) for n in everything)
     return notes

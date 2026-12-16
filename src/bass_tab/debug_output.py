@@ -15,7 +15,7 @@ from .transcribe import RawNote
 _NAMES = ("C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B")
 MAX_NOTE_TIME_SEC = 6 * 3600  # ノートCSVで受け付ける時刻の上限（6時間）
 MAX_NOTE_ROWS = 200_000  # ノートCSVで受け付ける行数の上限
-_HEADER = ["start", "end", "midi", "name", "amplitude"]
+_HEADER = ["start", "end", "midi", "name", "amplitude", "confidence"]
 
 
 # 要約の文言（標準エラーの要約と summary.txt で共有する）
@@ -45,6 +45,7 @@ def format_summary(
     string_range: tuple[int, int] | None = None,
     out_of_range_count: int = 0,
     octave_folded_count: int = 0,
+    low_confidence_count: int = 0,
 ) -> str:
     """処理結果の要約（標準エラー用）。ノートが0件でも例外にせず文字列を返す。"""
     bpm_kind = BPM_AUTO if bpm_auto else BPM_MANUAL
@@ -70,6 +71,8 @@ def format_summary(
         adjustments.append(f"音域外で除外: {out_of_range_count}件")
     if octave_folded_count:
         adjustments.append(f"オクターブ補正: {octave_folded_count}件")
+    if low_confidence_count:
+        adjustments.append(f"低信頼で除外: {low_confidence_count}件")
     if adjustments:
         lines.append(" / ".join(adjustments))
     return "\n".join(lines)
@@ -98,10 +101,21 @@ def write_notes_raw(path: Path, raw: Sequence[RawNote]) -> None:
     _write_csv(
         path,
         [
-            [f"{n.start:.3f}", f"{n.end:.3f}", n.midi, note_name(n.midi), f"{n.amplitude:.3f}"]
+            [
+                f"{n.start:.3f}",
+                f"{n.end:.3f}",
+                n.midi,
+                note_name(n.midi),
+                f"{n.amplitude:.3f}",
+                _format_confidence(n.confidence),
+            ]
             for n in raw
         ],
     )
+
+
+def _format_confidence(value: float | None) -> str:
+    return "" if value is None else f"{value:.3f}"
 
 
 def write_notes_clean(path: Path, notes: Sequence[Note]) -> None:
@@ -109,7 +123,14 @@ def write_notes_clean(path: Path, notes: Sequence[Note]) -> None:
     _write_csv(
         path,
         [
-            [f"{n.start:.3f}", f"{n.start + n.duration:.3f}", n.midi, note_name(n.midi), ""]
+            [
+                f"{n.start:.3f}",
+                f"{n.start + n.duration:.3f}",
+                n.midi,
+                note_name(n.midi),
+                "",
+                _format_confidence(n.confidence),
+            ]
             for n in notes
         ],
     )
@@ -147,7 +168,16 @@ def read_notes_csv(path: Path) -> list[Note]:
                     raise InputValidationError(f"ノートCSVの{line_no}行目で終了時刻が開始時刻以前です")
                 if not 0 <= midi <= 127:
                     raise InputValidationError(f"ノートCSVの{line_no}行目のmidiが範囲外です: {midi}")
-                notes.append(Note(start=start, duration=end - start, midi=midi))
+                confidence = None  # 列がない古いCSV・空欄は None
+                raw_conf = (row.get("confidence") or "").strip()
+                if raw_conf:
+                    try:
+                        confidence = float(raw_conf)
+                    except ValueError:
+                        confidence = math.nan
+                    if not 0 <= confidence <= 1:  # nan もここで弾く
+                        raise InputValidationError(f"ノートCSVの{line_no}行目のconfidenceが不正です")
+                notes.append(Note(start=start, duration=end - start, midi=midi, confidence=confidence))
     except (OSError, UnicodeDecodeError, csv.Error) as e:
         raise InputValidationError(f"ノートCSVを読めません: {e}") from None
     return sorted(notes, key=lambda n: (n.start, n.midi))
