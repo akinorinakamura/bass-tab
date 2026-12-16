@@ -1,4 +1,4 @@
-"""ノート列 → 弦・フレットの割り当て（貪欲法）。
+"""ノート列 → 弦・フレットの割り当て（動的計画法）。
 
 純粋関数のみ。モデルやファイルには依存しない。
 弦番号は「最も高い弦が 1」（標準4弦ベースなら G=1, D=2, A=3, E=4）。
@@ -16,6 +16,8 @@ CHORD_TOLERANCE = 0.02
 MAX_CHORD_SPAN = 4
 # 1グループで探索対象にする音数の上限（弦数に対する倍率）
 MAX_GROUP_CANDIDATES_PER_STRING = 2
+# 1グループで残す割り当て候補（Viterbi の状態）の上限
+MAX_OPTIONS_PER_GROUP = 12
 # これを超えるフレット移動を「ポジション移動」として数える
 POSITION_SHIFT_THRESHOLD = 5
 # 警告（find_hard_passages）の既定値。実曲で見直しやすいよう定数にしてある
@@ -162,35 +164,38 @@ def _valid(combo: tuple[tuple[int, int], ...]) -> bool:
     return not fretted or max(fretted) - min(fretted) <= MAX_CHORD_SPAN
 
 
-def _assign_group(
-    group: list[Note],
-    tuning: tuple[int, ...],
-    max_fret: int,
-    prev_fret: int | None,
-) -> tuple[list[tuple[Note, int, int]], list[Note]]:
-    # 押さえられる音数を最大にし、同数ならコスト最小の組み合わせを選ぶ。
-    # 弦の重複をバックトラックの途中で枝刈りするので、
-    # 探索量は弦数で抑えられる（グループが大きくても爆発しない）。
+Option = dict[int, tuple[int, int]]  # {グループ内の音のindex: (弦, フレット)}
+
+
+def _group_options(group: list[Note], tuning: tuple[int, ...], max_fret: int) -> list[Option]:
+    """グループの割り当て候補を返す（Viterbi の状態）。
+
+    押さえられる音数が最大の組み合わせだけを列挙し、状態数が増えすぎないよう
+    MAX_OPTIONS_PER_GROUP 個に枝刈りする。弾ける音がなければ空リスト。
+    弦の重複はバックトラックの途中で枝刈りするので、探索量は弦数で抑えられる。
+    """
     cands = [_candidates(n.midi, tuning, max_fret) for n in group]
     playable = [i for i, c in enumerate(cands) if c]
     # 倍音や雑音で音が大量にあっても探索が重くならないよう、候補を絞る。
     # 長い音（強い音の代わり）、同じ長さなら低い音を優先する。
-    # 絞り込みで外れた音は chosen に入らないので unplayable になる。
+    # 絞り込みで外れた音は選ばれないので unplayable になる。
     limit = MAX_GROUP_CANDIDATES_PER_STRING * len(tuning)
     if len(playable) > limit:
         ranked = sorted(playable, key=lambda i: (-group[i].duration, group[i].midi, i))
         playable = sorted(ranked[:limit])
-    best: list = [None]  # [(キー, {音のindex: (弦, フレット)})]
+    found: list[Option] = []
+    best_size = [0]
 
-    def search(pos: int, used: frozenset, picked: dict) -> None:
+    def search(pos: int, used: frozenset, picked: Option) -> None:
         if pos == len(playable):
-            if picked:
-                key = (-len(picked), _cost(tuple(picked.values()), prev_fret))
-                if best[0] is None or key < best[0][0]:
-                    best[0] = (key, dict(picked))
+            if picked and len(picked) >= best_size[0]:
+                if len(picked) > best_size[0]:
+                    best_size[0] = len(picked)
+                    found.clear()
+                found.append(dict(picked))
             return
         # 残りを全部採用しても現在の最良の音数に届かないなら打ち切る
-        if best[0] is not None and len(picked) + len(playable) - pos < -best[0][0][0]:
+        if len(picked) + len(playable) - pos < best_size[0]:
             return
         idx = playable[pos]
         for s, f in cands[idx]:
@@ -203,10 +208,46 @@ def _assign_group(
         search(pos + 1, used, picked)
 
     search(0, frozenset(), {})
-    chosen_map = best[0][1] if best[0] else {}
-    chosen = [(group[i], s, f) for i, (s, f) in sorted(chosen_map.items())]
-    unplayable = [n for i, n in enumerate(group) if i not in chosen_map]
-    return chosen, unplayable
+    found.sort(key=lambda o: _cost(tuple(o.values()), None))
+    return found[:MAX_OPTIONS_PER_GROUP]
+
+
+def _position(option: Option) -> int | None:
+    """候補を弾いた後の手の位置（押弦の平均フレット）。開放弦のみなら None。"""
+    fretted = [f for _, f in option.values() if f > 0]
+    return round(sum(fretted) / len(fretted)) if fretted else None
+
+
+def _viterbi(options: list[list[Option]]) -> list[int]:
+    """各グループの候補から、曲全体のコスト合計が最小になる並びを選ぶ。
+
+    返り値は各グループで選んだ候補の index。options の各要素は空でないこと。
+    開放弦のみの候補は、直前までの最良経路の手の位置を引き継ぐ。
+    """
+    # 状態 = (累積コスト(移動量, フレット合計), 手の位置, 直前の状態index)
+    prev_states: list[tuple[tuple, int | None, int]] = [((0, 0), None, -1)]
+    history: list[list[tuple[tuple, int | None, int]]] = []
+    for opts in options:
+        cur = []
+        for opt in opts:
+            combo = tuple(opt.values())
+            pos = _position(opt)
+            best = None
+            for pi, (total, ppos, _) in enumerate(prev_states):
+                move, fretsum = _cost(combo, ppos)
+                cand = ((total[0] + move, total[1] + fretsum), ppos if pos is None else pos, pi)
+                if best is None or cand[0] < best[0]:
+                    best = cand
+            cur.append(best)
+        history.append(cur)
+        prev_states = cur
+    k = min(range(len(prev_states)), key=lambda i: prev_states[i][0])
+    picks: list[int] = []
+    for states in reversed(history):
+        picks.append(k)
+        k = states[k][2]
+    picks.reverse()
+    return picks
 
 
 def assign_fingering(
@@ -216,7 +257,7 @@ def assign_fingering(
 ) -> FingeringResult:
     """ノート列に弦・フレットを割り当てる。
 
-    直前の音とのフレット移動が最小になる候補を貪欲に選ぶ。
+    曲全体のフレット移動の合計が最小になる候補を、動的計画法（Viterbi）で選ぶ。
     出せない音は例外にせず ``unplayable`` に入れる。
     ``tuning`` は低い弦から高い弦の順（昇順）の開放弦 MIDI 番号。
     弦番号は 1 = 最も高い弦。
@@ -230,8 +271,9 @@ def assign_fingering(
     n_strings = len(tuning)
     result = FingeringResult()
     ordered = sorted(notes, key=lambda n: (n.start, n.midi))
-    prev_fret: int | None = None
 
+    playable_groups: list[list[Note]] = []
+    options: list[list[Option]] = []
     i = 0
     while i < len(ordered):
         j = i + 1
@@ -239,13 +281,17 @@ def assign_fingering(
             j += 1
         group = ordered[i:j]
         i = j
+        opts = _group_options(group, tuning, max_fret)
+        if opts:
+            playable_groups.append(group)
+            options.append(opts)
+        else:
+            result.unplayable += group
 
-        chosen, bad = _assign_group(group, tuning, max_fret, prev_fret)
-        result.unplayable += bad
-        for note, s, f in chosen:
-            result.assignments.append(Assignment(note, n_strings - s, f))
-        fretted = [f for _, _, f in chosen if f > 0]
-        if fretted:
-            prev_fret = round(sum(fretted) / len(fretted))
+    for group, opts, pick in zip(playable_groups, options, _viterbi(options)):
+        chosen = opts[pick]
+        for idx, (s, f) in sorted(chosen.items()):
+            result.assignments.append(Assignment(group[idx], n_strings - s, f))
+        result.unplayable += [n for idx, n in enumerate(group) if idx not in chosen]
     result.unplayable.sort(key=lambda n: (n.start, n.midi))
     return result

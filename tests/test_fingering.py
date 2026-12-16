@@ -208,3 +208,63 @@ def test_long_input_result_is_deterministic_regression():
     r = assign_fingering([n(45, 0.0), n(50, 1.0), n(45, 2.0), n(50, 3.0)])
     assert [(a.string, a.fret) for a in r.assignments] == [(1, 2), (1, 7), (2, 7), (1, 7)]
     assert assign_fingering(_melody(300)) == assign_fingering(_melody(300))
+
+
+# --- 動的計画法（曲全体の移動量）---------------------------------------------
+
+
+def _greedy_frets(midis):
+    """旧実装と同じ貪欲法（比較用の基準）。単音のみ。"""
+    from bass_tab.fingering import _candidates
+    from bass_tab.models import DEFAULT_MAX_FRET, STANDARD_TUNING
+
+    prev = None
+    out = []
+    for m in midis:
+        c = _candidates(m, STANDARD_TUNING, DEFAULT_MAX_FRET)
+        s, f = min(c, key=lambda sf: (abs(sf[1] - (prev or 0)) if sf[1] > 0 else 0, sf[1]))
+        out.append((s, f))
+        if f > 0:
+            prev = f
+    return out
+
+
+def _movement(frets):
+    f = [x for x in frets if x > 0]
+    return sum(abs(a - b) for a, b in zip(f, f[1:]))
+
+
+def _dp_movement(midis):
+    r = assign_fingering([n(m, i * 0.5) for i, m in enumerate(midis)])
+    return _movement([a.fret for a in r.assignments])
+
+
+def test_dp_never_worse_than_greedy_and_sometimes_better():
+    import random
+
+    rng = random.Random(1)
+    strictly_better = 0
+    for _ in range(300):
+        midis = [rng.randint(33, 55) for _ in range(rng.randint(3, 8))]
+        greedy = _movement([f for _, f in _greedy_frets(midis)])
+        dp = _dp_movement(midis)
+        assert dp <= greedy, midis
+        strictly_better += dp < greedy
+    assert strictly_better > 0
+
+
+def test_dp_total_movement_not_worse_on_sample_phrase():
+    from bass_tab.fingering import playability_stats
+
+    midis = [28, 33, 38, 43, 40, 35, 30, 45, 50, 45, 52, 47, 40, 35]
+    r = assign_fingering([n(m, i * 0.5) for i, m in enumerate(midis)])
+    greedy = _movement([f for _, f in _greedy_frets(midis)])
+    assert playability_stats(r.assignments).total_movement <= greedy
+
+
+def test_1000_notes_with_chords_finish_quickly():
+    notes = _melody(1000) + [n(35, i * 0.25) for i in range(0, 1000, 10)]
+    t0 = time.perf_counter()
+    r = assign_fingering(notes)
+    assert time.perf_counter() - t0 < 3.0
+    assert len(r.assignments) + len(r.unplayable) == len(notes)
