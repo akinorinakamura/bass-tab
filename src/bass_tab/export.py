@@ -106,6 +106,49 @@ def quantize_note(
     return first, max(1, pos(start + duration) - first)
 
 
+def _clean_timing(offset: float, beat_times: list[float] | None) -> tuple[float, list[float]]:
+    """不正な offset・ビート列を捨てて使える値にする（to_text_tab と小節番号計算で共有）。"""
+    if not math.isfinite(offset) or offset < 0:
+        offset = 0.0
+    beats = list(beat_times or [])
+    if any(not math.isfinite(b) for b in beats) or any(b <= a for a, b in zip(beats, beats[1:])):
+        beats = []
+    return offset, beats
+
+
+def _negative_shift(steps: list[int], steps_per_bar: int) -> int:
+    """最初のビートより前の音があるとき、全体をずらす列数（小節の整数倍）。なければ 0。"""
+    min_step = min(steps, default=0)
+    if min_step < 0:
+        return -(min_step // steps_per_bar) * steps_per_bar
+    return 0
+
+
+def note_bar_numbers(
+    starts: list[float],
+    bpm: float,
+    beats_per_bar: int = 4,
+    beat_unit: int = 4,
+    offset: float = 0.0,
+    beat_times: list[float] | None = None,
+    grid: int = DEFAULT_GRID,
+    all_starts: list[float] | None = None,
+) -> list[int]:
+    """ノート開始時刻（秒）→ TAB 上の小節番号（1始まり）。to_text_tab と同じ量子化・負位置ずらしを使う（純粋関数）。
+
+    ``all_starts`` は TAB に置かれる全ノートの開始時刻（ずらし量の決定用。省略時は ``starts``）。
+    """
+    _validate(bpm, beats_per_bar, beat_unit, 1, grid)
+    offset, beats = _clean_timing(offset, beat_times)
+    steps_per_bar = beats_per_bar * grid // beat_unit
+
+    def step(t: float) -> int:
+        return quantize_note(t, 0.0, bpm, offset, beats, grid)[0]
+
+    shift = _negative_shift([step(t) for t in (starts if all_starts is None else all_starts)], steps_per_bar)
+    return [(step(t) + shift) // steps_per_bar + 1 for t in starts]
+
+
 def format_header(
     bpm: float,
     beats_per_bar: int = 4,
@@ -154,11 +197,7 @@ def to_text_tab(
     音のない拍の頭の列は、先頭の「-」が「.」になる（6/8 などの複合拍子は付点4分ごと）。
     """
     _validate(bpm, beats_per_bar, beat_unit, max_width, grid)
-    if not math.isfinite(offset) or offset < 0:
-        offset = 0.0
-    beats = list(beat_times or [])
-    if any(not math.isfinite(b) for b in beats) or any(b <= a for a, b in zip(beats, beats[1:])):
-        beats = []
+    offset, beats = _clean_timing(offset, beat_times)
     names = string_names or STRING_NAMES
     steps_per_bar = beats_per_bar * grid // beat_unit
 
@@ -175,9 +214,8 @@ def to_text_tab(
 
     # 最初のビートより前の音（負の位置）は、潰さずに小節単位で全体をずらして先頭に小節を足す
     # （小節内の拍位置を保つため、ずらす量は小節の整数倍にする）
-    min_step = min((s for s, _ in placed), default=0)
-    if min_step < 0:
-        shift = -(min_step // steps_per_bar) * steps_per_bar
+    shift = _negative_shift([s for s, _ in placed], steps_per_bar)
+    if shift:
         placed = [(s + shift, a) for s, a in placed]
 
     # 同じ(弦, 位置)に量子化された音は先の1音だけ残し、残りは黙って消さず割当不可欄に回す

@@ -506,3 +506,59 @@ def test_beat_marks_consistent_across_wrap():
     bars = [b for l in wrapped[3::4] for b in l[2:].split("|")[:-1]]
     assert len(bars) == 4
     assert all(b[8] == "." and b[16] == "." and b[24] == "." for b in bars)
+
+
+# --- note_bar_numbers（警告の小節番号と TAB の小節を一致させる）---
+from bass_tab.cli import format_hard_passages  # noqa: E402
+from bass_tab.export import note_bar_numbers  # noqa: E402
+
+
+def _bar_of_fret(text, fret):
+    """TAB 本文から、指定フレットの音がある小節番号（1始まり）を探す。"""
+    bar = 0
+    for line in rows(text):
+        if not line.startswith("A|"):  # テストの音は string=3（上から3本目 = A弦）
+            continue
+        for part in line.split("|")[1:]:
+            if not part:
+                continue
+            bar += 1
+            if str(fret) in part.replace("=", "-").replace(".", "-"):
+                return bar
+    return None
+
+
+def test_note_bar_numbers_constant_bpm_regression():
+    # bpm=120, 4/4 → 1小節 2秒。従来の (start-offset)//bar_seconds + 1 と同じ
+    starts = [0.0, 1.9, 2.0, 5.0, 6.1]
+    assert note_bar_numbers(starts, 120, offset=0.0) == [1, 1, 2, 3, 4]
+    assert note_bar_numbers([1.5, 3.6], 120, offset=1.0) == [1, 2]
+
+
+def test_note_bar_numbers_match_tab_with_beat_times():
+    # ビート間隔 0.6 秒（実テンポ 100）なのに bpm=120 として渡した場合でも、TAB と一致する
+    beats = [0.5 + 0.6 * i for i in range(60)]
+    starts = [0.5 + 2.4 * k + 0.1 for k in range(8)]  # 4拍ごと = 小節頭の少し後
+    notes = [Assignment(Note(s, 0.1, 28), 3, k + 1) for k, s in enumerate(starts)]
+    out = to_text_tab(notes, bpm=120, beat_times=beats, offset=0.5, max_width=400)
+    expected = [_bar_of_fret(out, k + 1) for k in range(8)]
+    assert note_bar_numbers(starts, 120, offset=0.5, beat_times=beats) == expected
+    assert expected == [1, 2, 3, 4, 5, 6, 7, 8]
+
+
+def test_note_bar_numbers_match_tab_with_notes_before_first_beat():
+    beats = [2.0 + 0.5 * i for i in range(40)]
+    starts = [0.5, 2.1, 6.1]  # 先頭の音は最初のビートより前
+    notes = [Assignment(Note(s, 0.1, 28), 3, k + 1) for k, s in enumerate(starts)]
+    out = to_text_tab(notes, bpm=120, beat_times=beats, offset=2.0, max_width=400)
+    expected = [_bar_of_fret(out, k + 1) for k in range(3)]
+    assert note_bar_numbers(starts, 120, offset=2.0, beat_times=beats) == expected
+    assert expected[0] == 1 and expected[1] > 1
+
+
+def test_format_hard_passages_uses_tab_bars():
+    from bass_tab.fingering import HardPassage
+
+    beats = [0.6 * i for i in range(60)]
+    msg = format_hard_passages([HardPassage(start=4.9, kind="shift", amount=8)], 120, 0.0, 4, 4, beats, 16)
+    assert "小節の目安: 3）" in msg  # ビート間隔 0.6秒 → 2.4秒/小節 → 4.9秒は3小節目

@@ -21,7 +21,7 @@ from .audio_input import (
     write_output_atomic,
 )
 from .debug_output import format_summary, read_notes_csv, save_bass_wav, write_debug_files
-from .export import DEFAULT_GRID, GRIDS, check_time_signature_grid, to_midi_bytes, to_text_tab
+from .export import DEFAULT_GRID, GRIDS, check_time_signature_grid, note_bar_numbers, to_midi_bytes, to_text_tab
 from .fingering import assign_fingering, find_hard_passages
 from .models import STRING_COUNT_PRESETS, TUNING_PRESETS, parse_tuning, string_names_for
 from .separate import SeparationError, separated_bass
@@ -112,12 +112,26 @@ def parse_time_signature(text: str) -> tuple[int, int]:
     return beats_per_bar, beat_unit
 
 
-def format_hard_passages(passages, bpm: float, offset: float, beats_per_bar: int, beat_unit: int) -> str:
-    """弾きにくい箇所の警告文を作る。該当なしなら空文字。小節は BPM と拍子からの目安。"""
+def format_hard_passages(
+    passages,
+    bpm: float,
+    offset: float,
+    beats_per_bar: int,
+    beat_unit: int,
+    beat_times: list[float] | None = None,
+    grid: int = DEFAULT_GRID,
+    all_starts: list[float] | None = None,
+) -> str:
+    """弾きにくい箇所の警告文を作る。該当なしなら空文字。小節番号は TAB 本体と同じ量子化で求める。"""
     if not passages:
         return ""
-    bar_seconds = 60.0 / bpm * beats_per_bar * 4 / beat_unit
-    bars = sorted({max(1, int((p.start - offset) // bar_seconds) + 1) for p in passages})
+    bars = sorted(
+        set(
+            note_bar_numbers(
+                [p.start for p in passages], bpm, beats_per_bar, beat_unit, offset, beat_times, grid, all_starts
+            )
+        )
+    )
     shown = ", ".join(map(str, bars[:HARD_PASSAGE_MAX_BARS]))
     if len(bars) > HARD_PASSAGE_MAX_BARS:
         shown += ", ..."
@@ -504,7 +518,14 @@ def _run(argv: list[str] | None, stack: contextlib.ExitStack) -> int:
     progress(PROGRESS_OUTPUT_DONE)
     if not args.quiet:
         hard_message = format_hard_passages(
-            find_hard_passages(result.assignments), bpm, offset, beats_per_bar, beat_unit
+            find_hard_passages(result.assignments),
+            bpm,
+            offset,
+            beats_per_bar,
+            beat_unit,
+            beats,
+            args.grid,
+            [a.note.start for a in result.assignments],
         )
         if hard_message:
             print(hard_message, file=sys.stderr)
