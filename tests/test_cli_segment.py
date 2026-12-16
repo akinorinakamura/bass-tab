@@ -192,3 +192,18 @@ def test_unsupported_format_is_validation_error(tmp_path, tmp_root):
         with trimmed_wav(p, 0, 0.05):
             pass
     assert list(tmp_root.iterdir()) == []
+
+
+def test_keyboard_interrupt_exits_130_and_cleans_temp(wav10, tmp_root, monkeypatch, capsys):
+    """処理中の Ctrl+C はトレースバックを出さず、終了コード130で、一時ファイルを残さない。"""
+
+    def interrupted_separate(wav_path, work_dir, max_size_bytes=0):
+        raise KeyboardInterrupt
+
+    monkeypatch.setattr(separate, "separate_bass", interrupted_separate)
+    code = cli.main([str(wav10), "--start", "1", "--end", "3"])
+    captured = capsys.readouterr()
+    assert code == 130
+    assert cli.MESSAGE_INTERRUPTED in captured.err
+    assert "Traceback" not in captured.err
+    assert list(tmp_root.iterdir()) == []
