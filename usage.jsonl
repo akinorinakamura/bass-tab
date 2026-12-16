@@ -353,3 +353,4 @@
 {"kind": "merge", "pr": 153, "title": "[agent] #136 [指摘] デバッグ書き込み以外のOSErrorを誤報告", "run": "https://github.com/akinorinakamura/bass-tab/actions/runs/49687045000", "ts": "2026-12-16T00:51:25Z"}
 {"kind": "usage", "role": "developer", "cost": 0.12645099999999998, "tokens": 25300, "turns": 7, "ok": true, "limit_hit": false, "subtype": "success", "ref": "issue#137", "run": "https://github.com/akinorinakamura/bass-tab/actions/runs/49687045000", "ts": "2026-12-16T00:51:49Z"}
 {"kind": "usage", "role": "reviewer", "cost": 0.07780200000000001, "tokens": 16033, "turns": 4, "ok": true, "limit_hit": false, "subtype": "success", "ref": "issue#137", "run": "https://github.com/akinorinakamura/bass-tab/actions/runs/49687045000", "ts": "2026-12-16T00:52:07Z"}
+{"kind": "merge", "pr": 154, "title": "[agent] #137 [指摘] Ctrl+Cで利用者にトレースバックが出る", "run": "https://github.com/akinorinakamura/bass-tab/actions/runs/49687045000", "ts": "2026-12-16T00:52:20Z"}
