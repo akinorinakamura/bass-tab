@@ -53,7 +53,7 @@ def test_two_digit_alignment():
     notes = [TabNote(0.0, 40, 0, 12), TabNote(0.125, 45, 1, 5)]
     r = rows(to_text_tab(notes))
     assert r[3].startswith("E|12-")
-    assert r[2].startswith("A|---5")
+    assert r[2].startswith("A|.--5")
     assert len({len(l) for l in r}) == 1
 
 
@@ -115,7 +115,7 @@ def test_pipeline_passes_unplayable():
 def _first_cols(text, n=1):
     """最低弦(E)行で、音のある列(0始まり)を返す。1列=cell文字。"""
     row = rows(text)[3].split("|", 1)[1].replace("|", "")
-    return [i for i, ch in enumerate(row) if ch != "-"]
+    return [i for i, ch in enumerate(row) if ch not in "-."]
 
 
 def test_leading_silence_offset_puts_first_note_on_bar_start():
@@ -146,7 +146,7 @@ def test_bpm_error_does_not_drift_with_beat_times():
     text = to_text_tab(notes, bpm=120, beat_times=beats, max_width=100000)
     row = rows(text)[3].split("|", 1)[1]
     flat = row.replace("|", "")
-    cols = [i // 2 for i, ch in enumerate(flat) if ch != "-"]
+    cols = [i // 2 for i, ch in enumerate(flat) if ch not in "-."]
     assert cols == [0, 16, 400, 800, 1184]
 
 
@@ -157,7 +157,7 @@ def test_beats_are_ignored_when_not_increasing():
 
 def _fret_cols(text, row=3):
     flat = "".join(rows(text)[row].split("|", 1)[1].split("|"))
-    return [i // 2 for i, ch in enumerate(flat) if ch != "-"]
+    return [i // 2 for i, ch in enumerate(flat) if ch not in "-."]
 
 
 def test_notes_before_first_beat_are_not_collapsed():
@@ -450,10 +450,11 @@ def test_grid_output_unchanged(grid, steps_per_beat):
     # bpm=120 → 1拍 = 0.5秒。2音目は1拍後の列に置かれ、4/4 の1小節は grid 列
     notes = [TabNote(0.0, 28, 0, 3), TabNote(0.5, 33, 1, 5)]
     r = rows(to_text_tab(notes, bpm=120, max_width=1000, grid=grid))
-    empty = "--" * grid
-    e_cols = ["--"] * grid
+    empty_cols = [".-" if c % steps_per_beat == 0 else "--" for c in range(grid)]
+    empty = "".join(empty_cols)
+    e_cols = list(empty_cols)
     e_cols[0] = "3-"
-    a_cols = ["--"] * grid
+    a_cols = list(empty_cols)
     a_cols[steps_per_beat] = "5-"
     assert r == [
         "G|" + empty + "|",
@@ -461,3 +462,47 @@ def test_grid_output_unchanged(grid, steps_per_beat):
         "A|" + "".join(a_cols) + "|",
         "E|" + "".join(e_cols) + "|",
     ]
+
+
+# --- 拍の区切り（空き列の拍の頭に「.」） ---
+
+
+def _empty_row_dots(text, cell=2):
+    """空の曲の1行目(G弦)から、「.」のある列番号を返す。"""
+    row = rows(text)[0].split("|", 1)[1].split("|")[0]
+    return [i // cell for i, ch in enumerate(row) if ch == "."]
+
+
+@pytest.mark.parametrize(
+    "bpb, unit, grid, expected",
+    [
+        (4, 4, 16, [0, 4, 8, 12]),
+        (3, 4, 16, [0, 4, 8]),
+        (6, 8, 16, [0, 6]),  # 複合拍子: 付点4分ごと
+        (6, 8, 8, [0, 3]),
+        (4, 4, 8, [0, 2, 4, 6]),
+        (4, 4, 12, [0, 3, 6, 9]),
+        (3, 4, 12, [0, 3, 6]),
+    ],
+)
+def test_beat_marks_positions(bpb, unit, grid, expected):
+    out = to_text_tab([], beats_per_bar=bpb, beat_unit=unit, grid=grid)
+    assert _empty_row_dots(out) == expected
+
+
+def test_beat_marks_keep_row_lengths_and_note_wins():
+    notes = [TabNote(0.0, 28, 0, 12), TabNote(0.5, 28, 0, 3)]
+    r = rows(to_text_tab(notes, bpm=120))
+    assert len({len(l) for l in r}) == 1
+    assert r[3].startswith("E|12-")  # 拍の頭でも音があれば音が優先
+    assert r[3][2 + 3 * 4 :].startswith("3--")  # 1拍後(4列目、cell=3)の音も同様
+    assert r[3].count(".") == 2  # 残り2拍の頭だけが「.」
+
+
+def test_beat_marks_consistent_across_wrap():
+    notes = [TabNote(i * 2.0, 28, 0, 1) for i in range(4)]
+    wrapped = rows(to_text_tab(notes, bpm=120, max_width=70))
+    assert len({len(l) for l in wrapped}) == 1
+    bars = [b for l in wrapped[3::4] for b in l[2:].split("|")[:-1]]
+    assert len(bars) == 4
+    assert all(b[8] == "." and b[16] == "." and b[24] == "." for b in bars)
