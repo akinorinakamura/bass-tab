@@ -521,7 +521,7 @@ def test_rms_failure_keeps_notes(wav, tmp_path, tmp_root, debug_mocks, monkeypat
     assert "整理後のノート数: 2" in (d / "summary.txt").read_text(encoding="utf-8")
 
 
-@pytest.mark.parametrize("value", ["0", "-1", "nan", "inf", "-inf", "abc"])
+@pytest.mark.parametrize("value", ["0", "-1", "nan", "inf", "-inf", "abc", "1e305", "1e300", "1048577"])
 def test_max_size_mb_invalid_value_exits_2(value, capsys):
     with pytest.raises(SystemExit) as e:
         cli.main(["dummy.wav", "--max-size-mb", value])

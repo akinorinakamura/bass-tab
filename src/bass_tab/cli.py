@@ -79,6 +79,19 @@ def _positive_finite_float(text: str) -> float:
     return value
 
 
+MAX_SIZE_MB_LIMIT = 1024 * 1024  # 1TB。これを超える指定は非現実的として拒否する
+
+
+def _max_size_mb(text: str) -> float:
+    """argparse の type 用。正の有限の数で、上限（1TB）以下のMB数だけを受け付ける。"""
+    value = _positive_finite_float(text)
+    if value > MAX_SIZE_MB_LIMIT:
+        raise argparse.ArgumentTypeError(
+            f"大きすぎます。{MAX_SIZE_MB_LIMIT} MB（1TB）以下で指定してください: {text!r}"
+        )
+    return value
+
+
 def _non_negative_finite_float(text: str) -> float:
     """argparse の type 用。0 以上の有限の数だけを受け付ける。"""
     try:
@@ -272,7 +285,7 @@ def _run(argv: list[str] | None, stack: contextlib.ExitStack) -> int:
     )
     parser.add_argument(
         "--max-size-mb",
-        type=_positive_finite_float,
+        type=_max_size_mb,
         default=DEFAULT_MAX_SIZE_BYTES / (1024 * 1024),
         help="入力ファイルのサイズ上限（MB、既定: %(default)s）",
     )
