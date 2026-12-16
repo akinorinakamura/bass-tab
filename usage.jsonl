@@ -356,3 +356,4 @@
 {"kind": "merge", "pr": 154, "title": "[agent] #137 [指摘] Ctrl+Cで利用者にトレースバックが出る", "run": "https://github.com/akinorinakamura/bass-tab/actions/runs/49687045000", "ts": "2026-12-16T00:52:20Z"}
 {"kind": "usage", "role": "developer", "cost": 0.08923160000000001, "tokens": 15933, "turns": 8, "ok": true, "limit_hit": false, "subtype": "success", "ref": "issue#138", "run": "https://github.com/akinorinakamura/bass-tab/actions/runs/49687521946", "ts": "2026-12-16T00:53:53Z"}
 {"kind": "usage", "role": "reviewer", "cost": 0.060544799999999996, "tokens": 12734, "turns": 3, "ok": true, "limit_hit": false, "subtype": "success", "ref": "issue#138", "run": "https://github.com/akinorinakamura/bass-tab/actions/runs/49687521946", "ts": "2026-12-16T00:54:08Z"}
+{"kind": "merge", "pr": 155, "title": "[agent] #138 [指摘] --quiet で弾きにくい箇所の警告まで消える", "run": "https://github.com/akinorinakamura/bass-tab/actions/runs/49687521946", "ts": "2026-12-16T00:54:23Z"}
