@@ -13,6 +13,8 @@ from .models import Note
 from .transcribe import RawNote
 
 _NAMES = ("C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B")
+MAX_NOTE_TIME_SEC = 6 * 3600  # ノートCSVで受け付ける時刻の上限（6時間）
+MAX_NOTE_ROWS = 200_000  # ノートCSVで受け付ける行数の上限
 _HEADER = ["start", "end", "midi", "name", "amplitude"]
 
 
@@ -126,6 +128,8 @@ def read_notes_csv(path: Path) -> list[Note]:
                 raise InputValidationError(f"ノートCSVに必要な列がありません: {', '.join(missing)}")
             notes: list[Note] = []
             for line_no, row in enumerate(reader, start=2):
+                if line_no - 1 > MAX_NOTE_ROWS:
+                    raise InputValidationError(f"ノートCSVの行数が多すぎます（上限 {MAX_NOTE_ROWS}行）")
                 try:
                     start, end = float(row["start"]), float(row["end"])
                     midi = int(row["midi"])
@@ -135,6 +139,10 @@ def read_notes_csv(path: Path) -> list[Note]:
                     raise InputValidationError(f"ノートCSVの{line_no}行目の時刻が不正です")
                 if start < 0 or end < 0:
                     raise InputValidationError(f"ノートCSVの{line_no}行目に負の時刻があります")
+                if start > MAX_NOTE_TIME_SEC or end > MAX_NOTE_TIME_SEC:
+                    raise InputValidationError(
+                        f"ノートCSVの{line_no}行目の時刻が大きすぎます（上限 {MAX_NOTE_TIME_SEC}秒）"
+                    )
                 if end <= start:
                     raise InputValidationError(f"ノートCSVの{line_no}行目で終了時刻が開始時刻以前です")
                 if not 0 <= midi <= 127:

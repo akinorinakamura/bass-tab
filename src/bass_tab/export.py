@@ -55,6 +55,9 @@ def _beat_position(t: float, beats: list[float], bpm: float) -> float:
     return i + (t - beats[i]) / (beats[i + 1] - beats[i])
 
 
+MAX_BARS = 20_000  # TAB 1曲あたりの小節数の上限（メモリ暴走の防止）
+
+
 def quantize_note(
     start: float,
     duration: float,
@@ -185,6 +188,8 @@ def to_text_tab(
 
     total_steps = max(max((s for s, _ in placed), default=0) + 1, max(ends.values(), default=0))
     n_bars = (total_steps + steps_per_bar - 1) // steps_per_bar
+    if n_bars > MAX_BARS:
+        raise ValueError(f"小節数が多すぎます（{n_bars}小節、上限 {MAX_BARS}小節）")
     digits = max((len(str(a.fret)) for _, a in placed), default=1)
     cell = digits + 1  # 隣接する音が連結して読めないよう1文字の余白を持つ
 

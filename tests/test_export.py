@@ -433,3 +433,11 @@ def test_to_midi_bytes_rejects_empty():
 
     with pytest.raises(ValueError):
         to_midi_bytes([], 120.0)
+
+
+def test_to_text_tab_rejects_huge_start():
+    import pytest
+
+    a = Assignment(note=Note(start=1e9, duration=0.5, midi=40), string=1, fret=0)
+    with pytest.raises(ValueError, match="小節数"):
+        to_text_tab([a], [], bpm=120.0)
