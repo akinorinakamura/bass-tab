@@ -483,6 +483,32 @@ def test_debug_file_symlink_fails_at_write_time(wav, tmp_path, tmp_root, debug_m
     assert victim.read_text() == "keep"
 
 
+def test_save_bass_wav_oserror_is_output_failed(wav, tmp_path, tmp_root, debug_mocks, monkeypatch, capsys):
+    def boom(*a, **kw):
+        raise OSError("disk full")
+
+    monkeypatch.setattr(cli, "save_bass_wav", boom)
+    assert cli.main([str(wav), "--debug-dir", str(tmp_path / "dbg")]) == cli.EXIT_OUTPUT_FAILED
+    assert "デバッグ用ファイルを書き込めません" in capsys.readouterr().err
+
+
+@pytest.mark.parametrize("with_debug", [False, True])
+def test_transcribe_oserror_same_result_regardless_of_debug_dir(
+    wav, tmp_path, tmp_root, debug_mocks, monkeypatch, capsys, with_debug
+):
+    def boom(*a, **kw):
+        raise OSError("read failed")
+
+    monkeypatch.setattr(cli, "transcribe", boom)
+    argv = [str(wav)]
+    if with_debug:
+        argv += ["--debug-dir", str(tmp_path / "dbg")]
+    assert cli.main(argv) == cli.EXIT_UNEXPECTED
+    err = capsys.readouterr().err
+    assert "予期しない問題" in err
+    assert "デバッグ用ファイルを書き込めません" not in err
+
+
 def test_output_with_other_name_in_debug_dir_is_allowed(wav, tmp_path, tmp_root, debug_mocks):
     d = tmp_path / "dbg"
     d.mkdir()
