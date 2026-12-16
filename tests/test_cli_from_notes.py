@@ -159,3 +159,30 @@ def test_time_signature_grid_combination(notes_csv, tmp_path, forbidden, capsys,
         # forbidden により、分離・検出が呼ばれたら AssertionError で失敗する
         assert code == cli.EXIT_INVALID_INPUT
         assert f"拍子 {sig}" in err and f"grid {grid}" in err and "使える grid は" in err
+
+
+def _tab_rows(text):
+    return [ln for ln in text.splitlines() if ln.startswith(("E|", "A|", "D|", "G|"))]
+
+
+def test_width_wraps_from_notes_and_default_unchanged(notes_csv, tmp_path, forbidden):
+    many = [Note(start=i * 0.5, duration=0.25, midi=33) for i in range(40)]
+    debug_output.write_notes_clean(notes_csv, many)
+    base = ["--from-notes", str(notes_csv), "--bpm", "100", "-q"]
+    narrow, default, explicit = tmp_path / "n.txt", tmp_path / "d.txt", tmp_path / "e.txt"
+    assert cli.main([*base, "-o", str(narrow), "--width", "40"]) == 0
+    assert cli.main([*base, "-o", str(default)]) == 0
+    assert cli.main([*base, "-o", str(explicit), "--width", "80"]) == 0
+    rows = _tab_rows(narrow.read_text(encoding="utf-8"))
+    assert rows and all(len(ln) <= 40 for ln in rows)
+    assert default.read_text(encoding="utf-8") == explicit.read_text(encoding="utf-8")
+    assert len(_tab_rows(default.read_text(encoding="utf-8"))) < len(rows)
+
+
+@pytest.mark.parametrize("value", ["0", "-5", "abc", "19", "1.5"])
+def test_width_invalid_exits_2(notes_csv, capsys, forbidden, value):
+    with pytest.raises(SystemExit) as e:
+        cli.main(["--from-notes", str(notes_csv), "--bpm", "100", "--width", value])
+    assert e.value.code == 2
+    err = capsys.readouterr().err
+    assert "--width" in err and "Traceback" not in err
