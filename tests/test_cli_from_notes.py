@@ -93,8 +93,14 @@ def test_hard_passage_warning_on_stderr_not_in_tab(notes_csv, tmp_path, forbidde
     assert "弾きにくい" not in loud.out
     assert cli.main(["--from-notes", str(notes_csv), "--bpm", "120", "-q"]) == 0
     quiet = capsys.readouterr()
-    assert "弾きにくい" not in quiet.err
+    assert "弾きにくい" in quiet.err and "1 件" in quiet.err  # 警告は quiet でも出る
+    assert "要約" not in quiet.err and quiet.err.count("\n") < loud.err.count("\n")
     assert quiet.out == loud.out
+
+
+def test_quiet_without_hard_passages_stderr_empty(notes_csv, forbidden, capsys):
+    assert cli.main(["--from-notes", str(notes_csv), "--bpm", "120", "-q"]) == 0
+    assert capsys.readouterr().err == ""
 
 
 def test_no_hard_passage_no_warning(notes_csv, forbidden, capsys):

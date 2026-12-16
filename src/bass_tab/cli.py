@@ -559,19 +559,19 @@ def _run(argv: list[str] | None, stack: contextlib.ExitStack) -> int:
             print(f"エラー: 標準出力に書き込めません: {e}", file=sys.stderr)
             return EXIT_OUTPUT_FAILED
     progress(PROGRESS_OUTPUT_DONE)
+    hard_message = format_hard_passages(
+        find_hard_passages(result.assignments),
+        bpm,
+        offset,
+        beats_per_bar,
+        beat_unit,
+        beats,
+        args.grid,
+        [a.note.start for a in result.assignments],
+    )
+    if hard_message:
+        print(hard_message, file=sys.stderr)  # 警告なので quiet でも出す
     if not args.quiet:
-        hard_message = format_hard_passages(
-            find_hard_passages(result.assignments),
-            bpm,
-            offset,
-            beats_per_bar,
-            beat_unit,
-            beats,
-            args.grid,
-            [a.note.start for a in result.assignments],
-        )
-        if hard_message:
-            print(hard_message, file=sys.stderr)
         midis = [a.note.midi for a in result.assignments]
         strings = [a.string for a in result.assignments]
         print(
