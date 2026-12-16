@@ -101,7 +101,7 @@ def test_invalid_segment(capsys, wav2, extra):
     _assert_clean_error(*_run(capsys, [wav2, *extra]))
 
 
-@pytest.mark.parametrize("value", ["0", "-1", "abc", "nan", "inf", ""])
+@pytest.mark.parametrize("value", ["0", "-1", "abc", "nan", "inf", "", "1e305", "1048577"])
 def test_invalid_max_size_mb(capsys, wav2, value):
     _assert_clean_error(*_run(capsys, [wav2, "--max-size-mb", value]))
 
