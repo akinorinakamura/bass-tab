@@ -23,7 +23,7 @@ from .audio_input import (
 from .debug_output import format_summary, read_notes_csv, save_bass_wav, write_debug_files
 from .export import DEFAULT_GRID, GRIDS, check_time_signature_grid, note_bar_numbers, to_midi_bytes, to_text_tab
 from .fingering import assign_fingering, find_hard_passages
-from .models import STRING_COUNT_PRESETS, TUNING_PRESETS, parse_tuning, string_names_for
+from .models import DEFAULT_MAX_FRET, STRING_COUNT_PRESETS, TUNING_PRESETS, parse_tuning, string_names_for
 from .separate import SeparationError, separated_bass
 from .tempo import MAX_BPM, MIN_BPM, check_tempo, detect_tempo, format_tempo_warning, is_valid_bpm
 from .transcribe import (
@@ -114,6 +114,17 @@ def _width_int(text: str) -> int:
         raise argparse.ArgumentTypeError(f"整数で指定してください: {text!r}") from None
     if value < MIN_WIDTH:
         raise argparse.ArgumentTypeError(f"{MIN_WIDTH} 以上の整数で指定してください: {text!r}")
+    return value
+
+
+def _max_fret_int(text: str) -> int:
+    """argparse の type 用。0〜DEFAULT_MAX_FRET の整数だけを受け付ける。"""
+    try:
+        value = int(text)
+    except ValueError:
+        raise argparse.ArgumentTypeError(f"整数で指定してください: {text!r}") from None
+    if not 0 <= value <= DEFAULT_MAX_FRET:
+        raise argparse.ArgumentTypeError(f"0〜{DEFAULT_MAX_FRET} の整数で指定してください: {text!r}")
     return value
 
 
@@ -321,6 +332,13 @@ def _run(argv: list[str] | None, stack: contextlib.ExitStack) -> int:
         f"プリセット名（{', '.join(TUNING_PRESETS)}）も可。省略時は標準4弦（E1,A1,D2,G2）",
     )
     parser.add_argument(
+        "--max-fret",
+        type=_max_fret_int,
+        metavar="N",
+        help=f"使う最大フレット（0〜{DEFAULT_MAX_FRET}、既定: {DEFAULT_MAX_FRET}）。"
+        "これを超える音は --fold-octave で収めるか、弾けない音として警告する",
+    )
+    parser.add_argument(
         "--time-signature",
         default="4/4",
         help="拍子（例: 3/4, 6/8）。分母は 1,2,4,8,16（既定: %(default)s。自動検出はしない）",
@@ -414,6 +432,8 @@ def _run(argv: list[str] | None, stack: contextlib.ExitStack) -> int:
             print(f"エラー: --tuning が不正です: {e}", file=sys.stderr)
             return EXIT_INVALID_INPUT
     tuning_kwargs = {} if tuning is None else {"tuning": tuning}
+    if args.max_fret is not None:
+        tuning_kwargs["max_fret"] = args.max_fret  # transcribe と assign_fingering の両方に渡す
     # 音域フィルタで捨てられる前に補正する必要があるため、transcribe に渡す
     fold_kwargs = {"fold_octave": True} if args.fold_octave else {}
     progress = _make_progress(args.quiet)

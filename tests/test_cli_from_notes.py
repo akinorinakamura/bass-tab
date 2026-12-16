@@ -192,3 +192,41 @@ def test_width_invalid_exits_2(notes_csv, capsys, forbidden, value):
     assert e.value.code == 2
     err = capsys.readouterr().err
     assert "--width" in err and "Traceback" not in err
+
+
+def _frets(text):
+    import re
+
+    return [int(m) for row in _tab_rows(text) for m in re.findall(r"\d+", row[2:])]
+
+
+def test_max_fret_limits_frets_and_reports_unplayable(tmp_path, forbidden, capsys):
+    # 57 は 12 フレットまででは出せない（G 弦 12 フレット = 55 が上限）
+    notes = [Note(0.0, 0.5, 33), Note(0.5, 0.5, 40), Note(1.0, 0.5, 52), Note(1.5, 0.5, 57)]
+    csv = tmp_path / "n.csv"
+    debug_output.write_notes_clean(csv, notes)
+    out = tmp_path / "o.txt"
+    assert cli.main(["--from-notes", str(csv), "--bpm", "100", "--max-fret", "12", "-o", str(out)]) == 0
+    text = out.read_text(encoding="utf-8")
+    frets = _frets(text)
+    assert frets and max(frets) <= 12
+    assert "割り当てできなかったノート数: 1" in capsys.readouterr().err
+    assert cli.main(["--from-notes", str(csv), "--bpm", "100", "-o", str(tmp_path / "d.txt")]) == 0
+    assert "割り当てできなかったノート数: 1" not in capsys.readouterr().err  # 既定(24)では出せる
+
+
+def test_max_fret_24_same_as_default(notes_csv, tmp_path, forbidden):
+    a, b = tmp_path / "a.txt", tmp_path / "b.txt"
+    base = ["--from-notes", str(notes_csv), "--bpm", "100", "-q"]
+    assert cli.main([*base, "-o", str(a)]) == 0
+    assert cli.main([*base, "--max-fret", "24", "-o", str(b)]) == 0
+    assert a.read_text(encoding="utf-8") == b.read_text(encoding="utf-8")
+
+
+@pytest.mark.parametrize("value", ["-1", "25", "abc"])
+def test_max_fret_invalid_exits_2(notes_csv, capsys, forbidden, value):
+    with pytest.raises(SystemExit) as e:
+        cli.main(["--from-notes", str(notes_csv), "--bpm", "100", "--max-fret", value])
+    assert e.value.code == 2
+    err = capsys.readouterr().err
+    assert "--max-fret" in err and "Traceback" not in err
