@@ -194,20 +194,20 @@ def to_text_tab(
     cell = digits + 1  # 隣接する音が連結して読めないよう1文字の余白を持つ
 
     # bars[bar][string] = 文字列
-    grid = [[["-" * cell] * steps_per_bar for _ in names] for _ in range(n_bars)]
+    cells = [[["-" * cell] * steps_per_bar for _ in names] for _ in range(n_bars)]
     start_fret = {(a.string, s): a.fret for s, a in placed}
     for step, a in placed:
         bar, col = divmod(step, steps_per_bar)
         end = ends.get(id(a), step + 1)
-        grid[bar][a.string - 1][col] = str(a.fret).ljust(cell, "=" if end > step + 1 else "-")
+        cells[bar][a.string - 1][col] = str(a.fret).ljust(cell, "=" if end > step + 1 else "-")
         for k in range(step + 1, end):
             b2, c2 = divmod(k, steps_per_bar)
-            grid[b2][a.string - 1][c2] = "=" * cell
+            cells[b2][a.string - 1][c2] = "=" * cell
         # 持続の直後に同じ弦・同じフレットの音が続くときは、連打と分かるよう持続の最後に区切り「-」を入れる
         if end > step + 1 and start_fret.get((a.string, end)) == a.fret:
             b2, c2 = divmod(end - 1, steps_per_bar)
-            grid[b2][a.string - 1][c2] = "=" * (cell - 1) + "-"
-    bar_texts = [["".join(row) + "|" for row in bar] for bar in grid]
+            cells[b2][a.string - 1][c2] = "=" * (cell - 1) + "-"
+    bar_texts = [["".join(row) + "|" for row in bar] for bar in cells]
 
     # 小節単位で折り返し（先頭の "X|" 分の幅を含める）
     prefix = max(len(s) for s in names) + 1

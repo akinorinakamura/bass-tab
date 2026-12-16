@@ -1,3 +1,5 @@
+import pytest
+
 from bass_tab.export import to_text_tab
 from bass_tab.fingering import assign_fingering
 from bass_tab.models import Assignment, Note
@@ -441,3 +443,21 @@ def test_to_text_tab_rejects_huge_start():
     a = Assignment(note=Note(start=1e9, duration=0.5, midi=40), string=1, fret=0)
     with pytest.raises(ValueError, match="小節数"):
         to_text_tab([a], [], bpm=120.0)
+
+
+@pytest.mark.parametrize("grid, steps_per_beat", [(8, 2), (12, 3), (16, 4)])
+def test_grid_output_unchanged(grid, steps_per_beat):
+    # bpm=120 → 1拍 = 0.5秒。2音目は1拍後の列に置かれ、4/4 の1小節は grid 列
+    notes = [TabNote(0.0, 28, 0, 3), TabNote(0.5, 33, 1, 5)]
+    r = rows(to_text_tab(notes, bpm=120, max_width=1000, grid=grid))
+    empty = "--" * grid
+    e_cols = ["--"] * grid
+    e_cols[0] = "3-"
+    a_cols = ["--"] * grid
+    a_cols[steps_per_beat] = "5-"
+    assert r == [
+        "G|" + empty + "|",
+        "D|" + empty + "|",
+        "A|" + "".join(a_cols) + "|",
+        "E|" + "".join(e_cols) + "|",
+    ]
