@@ -4,6 +4,7 @@ from __future__ import annotations
 import importlib
 import os
 from collections.abc import Callable, Iterable
+from dataclasses import dataclass
 from typing import NamedTuple
 
 from .audio_input import DEFAULT_MAX_SIZE_BYTES, validate_audio_path
@@ -35,6 +36,19 @@ class RawNote(NamedTuple):
     end: float
     midi: int
     amplitude: float
+
+
+@dataclass
+class TranscribeStats:
+    """後処理で動かした・落とした音の件数（要約表示用）。"""
+
+    out_of_range: int = 0  # 音域外として除外した数
+    octave_folded: int = 0  # オクターブ補正で動かした数
+
+
+def count_out_of_range(notes: Iterable[Note], min_midi: int, max_midi: int) -> int:
+    """音域（min_midi〜max_midi）の外にあるノートの数。"""
+    return sum(1 for n in notes if not min_midi <= n.midi <= max_midi)
 
 
 class TranscriptionError(Exception):
@@ -145,12 +159,15 @@ def _fold(
     max_fret: int,
     enabled: bool,
     notify: Notify | None = None,
+    stats: TranscribeStats | None = None,
 ) -> list[Note]:
     """``enabled`` のとき音域外の音を補正し、補正数を ``notify`` に知らせる。"""
     if not enabled or not tuning:
         return notes
     folded = fold_to_range(notes, tuning, max_fret)
     count = sum(1 for a, b in zip(notes, folded) if a.midi != b.midi)
+    if stats is not None:
+        stats.octave_folded += count
     if count and notify is not None:
         notify(f"オクターブ補正: {count} 音を弾ける音域に移動しました")
     return folded
@@ -170,6 +187,7 @@ def transcribe(
     engine: str = DEFAULT_ENGINE,
     fold_octave: bool = False,
     notify: Notify | None = None,
+    stats: TranscribeStats | None = None,
 ) -> list[Note]:
     """ベースのWAVから Note 列を取り出す。モデルは呼び出し時に初めて import する。
 
@@ -179,6 +197,7 @@ def transcribe(
     補正した数を ``notify`` に渡す。
     ``notify(message, warning=False)`` は情報・警告メッセージを受け取る関数で、
     省略時は何も出力しない（表示するかどうかは呼び出し側が決める）。
+    ``stats`` を渡すと、音域外で除外した数とオクターブ補正した数を加算する。
     """
     if engine not in ENGINES:
         raise ValueError(f"engine は {', '.join(ENGINES)} のどれかにしてください: {engine}")
@@ -187,7 +206,9 @@ def transcribe(
         from .pyin_pitch import transcribe_pyin
 
         detected = transcribe_pyin(src, min_duration, raw_out, tuning, max_fret, notify)
-        notes = _fold(detected, tuning, max_fret, fold_octave, notify)
+        notes = _fold(detected, tuning, max_fret, fold_octave, notify, stats)
+        if stats is not None:
+            stats.out_of_range += count_out_of_range(notes, min(tuning), max(tuning) + max_fret)
         # 同じ高さの連打を結合しないよう、clean_notes ではなく音域・長さだけを絞る
         return filter_notes(notes, min(tuning), max(tuning) + max_fret, min_duration)
     try:
@@ -213,7 +234,9 @@ def transcribe(
         raw_out.extend(raw)
     mono = to_monophonic(filter_by_amplitude(raw))
     notes = [Note(start=r.start, duration=r.end - r.start, midi=r.midi) for r in mono]
-    notes = _fold(notes, tuning, max_fret, fold_octave, notify)
+    notes = _fold(notes, tuning, max_fret, fold_octave, notify, stats)
+    if stats is not None:
+        stats.out_of_range += count_out_of_range(notes, min(tuning), max(tuning) + max_fret)
     cleaned = clean_notes(notes, tuning, max_fret, min_duration)
     if notify is not None:
         notify(f"ノイズ除去: {len(notes) - len(cleaned)} 個のノートを除外・結合しました")

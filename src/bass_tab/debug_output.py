@@ -41,6 +41,8 @@ def format_summary(
     lowest_midi: int | None = None,
     highest_midi: int | None = None,
     string_range: tuple[int, int] | None = None,
+    out_of_range_count: int = 0,
+    octave_folded_count: int = 0,
 ) -> str:
     """処理結果の要約（標準エラー用）。ノートが0件でも例外にせず文字列を返す。"""
     bpm_kind = BPM_AUTO if bpm_auto else BPM_MANUAL
@@ -53,16 +55,22 @@ def format_summary(
     else:
         low, high = string_range
         strings = f"{low}弦" if low == high else f"{low}〜{high}弦"
-    return "\n".join(
-        [
-            SUMMARY_TITLE,
-            f"{LABEL_NOTE_COUNT}: {note_count}",
-            f"{LABEL_UNPLAYABLE}: {unplayable_count}",
-            f"{LABEL_BPM}: {bpm:g}（{bpm_kind}）",
-            f"{LABEL_RANGE}: {note_range}",
-            f"{LABEL_STRINGS}: {strings}",
-        ]
-    )
+    lines = [
+        SUMMARY_TITLE,
+        f"{LABEL_NOTE_COUNT}: {note_count}",
+        f"{LABEL_UNPLAYABLE}: {unplayable_count}",
+        f"{LABEL_BPM}: {bpm:g}（{bpm_kind}）",
+        f"{LABEL_RANGE}: {note_range}",
+        f"{LABEL_STRINGS}: {strings}",
+    ]
+    adjustments = []
+    if out_of_range_count:
+        adjustments.append(f"音域外で除外: {out_of_range_count}件")
+    if octave_folded_count:
+        adjustments.append(f"オクターブ補正: {octave_folded_count}件")
+    if adjustments:
+        lines.append(" / ".join(adjustments))
+    return "\n".join(lines)
 
 
 def count_overlapping_pairs(notes: Sequence[Note]) -> int:
