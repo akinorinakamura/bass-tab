@@ -74,6 +74,9 @@ def main() -> int:
         # マージとIssueの承認はトークンを使わないので、予算に関係なく毎回行う
         automerge.sweep()
         just_approved = automerge.approve_owner_issues()
+        # 実装待ちが空なら、上限のせいで承認されずに残った提案・指摘を先に拾う（補充より安い）
+        if not just_approved and not queue_has_work():
+            just_approved = automerge.approve_backlog()
     ok, reasons, st = lib.guard(*[r for r in a.roles.split(",") if r])
     work, refill = ok, False
     if work and a.need_queue and lib.pr_limit_reached():
