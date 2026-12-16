@@ -23,7 +23,7 @@ from .audio_input import (
 from .debug_output import format_summary, read_notes_csv, save_bass_wav, write_debug_files
 from .export import DEFAULT_GRID, GRIDS, check_time_signature_grid, note_bar_numbers, to_midi_bytes, to_text_tab
 from .fingering import assign_fingering, find_hard_passages
-from .models import DEFAULT_MAX_FRET, STRING_COUNT_PRESETS, TUNING_PRESETS, parse_tuning, string_names_for
+from .models import DEFAULT_MAX_FRET, STANDARD_TUNING, STRING_COUNT_PRESETS, TUNING_PRESETS, parse_tuning, string_names_for
 from .separate import SeparationError, separated_bass
 from .tempo import MAX_BPM, MIN_BPM, check_tempo, detect_tempo, format_tempo_warning, is_valid_bpm
 from .transcribe import (
@@ -31,8 +31,10 @@ from .transcribe import (
     ENGINES,
     TranscribeStats,
     TranscriptionError,
+    MAX_TRANSPOSE,
     drop_low_confidence,
     transcribe,
+    transpose_notes,
 )
 
 MIN_WIDTH = 20  # --width の下限。1小節がこれより長いときは、小節を単独の行にして出す（to_text_tab の挙動）
@@ -125,6 +127,17 @@ def _max_fret_int(text: str) -> int:
         raise argparse.ArgumentTypeError(f"整数で指定してください: {text!r}") from None
     if not 0 <= value <= DEFAULT_MAX_FRET:
         raise argparse.ArgumentTypeError(f"0〜{DEFAULT_MAX_FRET} の整数で指定してください: {text!r}")
+    return value
+
+
+def _transpose_int(text: str) -> int:
+    """argparse の type 用。-MAX_TRANSPOSE〜MAX_TRANSPOSE の整数だけを受け付ける。"""
+    try:
+        value = int(text)
+    except ValueError:
+        raise argparse.ArgumentTypeError(f"整数で指定してください: {text!r}") from None
+    if abs(value) > MAX_TRANSPOSE:
+        raise argparse.ArgumentTypeError(f"-{MAX_TRANSPOSE}〜{MAX_TRANSPOSE} の整数で指定してください: {text!r}")
     return value
 
 
@@ -339,6 +352,14 @@ def _run(argv: list[str] | None, stack: contextlib.ExitStack) -> int:
         "これを超える音は --fold-octave で収めるか、弾けない音として警告する",
     )
     parser.add_argument(
+        "--transpose",
+        type=_transpose_int,
+        default=0,
+        metavar="N",
+        help=f"全ノートを半音単位で移調する（-{MAX_TRANSPOSE}〜{MAX_TRANSPOSE}、既定: %(default)s）。"
+        "音域外になった音は、--fold-octave なら折り返し、なければ除く",
+    )
+    parser.add_argument(
         "--time-signature",
         default="4/4",
         help="拍子（例: 3/4, 6/8）。分母は 1,2,4,8,16（既定: %(default)s。自動検出はしない）",
@@ -493,6 +514,18 @@ def _run(argv: list[str] | None, stack: contextlib.ExitStack) -> int:
 
     notes, low_confidence_count = drop_low_confidence(notes, args.min_confidence)
 
+    if args.transpose:
+        notes, transposed_out = transpose_notes(
+            notes,
+            args.transpose,
+            tuning if tuning is not None else STANDARD_TUNING,
+            args.max_fret if args.max_fret is not None else DEFAULT_MAX_FRET,
+            args.fold_octave,
+        )
+        stats.out_of_range += transposed_out
+        if transposed_out:
+            print(f"移調: {transposed_out} 音が弾ける音域の外になったため除きました", file=sys.stderr)
+
     if not notes:
         # 終了コードは 0 のまま（TABは出力する）。気づけるように警告だけ出す
         print(WARNING_NO_NOTES, file=sys.stderr)
@@ -528,6 +561,7 @@ def _run(argv: list[str] | None, stack: contextlib.ExitStack) -> int:
             beat_unit=beat_unit,
             bpm_auto=args.bpm is None,
             grid=args.grid,
+            transpose=args.transpose,
             max_width=args.width,
             **export_kwargs,
         )
