@@ -21,7 +21,7 @@ from .audio_input import (
     write_output_atomic,
 )
 from .debug_output import format_summary, read_notes_csv, save_bass_wav, write_debug_files
-from .export import DEFAULT_GRID, GRIDS, to_text_tab
+from .export import DEFAULT_GRID, GRIDS, to_midi_bytes, to_text_tab
 from .fingering import assign_fingering, find_hard_passages
 from .models import STRING_COUNT_PRESETS, TUNING_PRESETS, parse_tuning, string_names_for
 from .separate import SeparationError, separated_bass
@@ -209,7 +209,11 @@ def _run(argv: list[str] | None, stack: contextlib.ExitStack) -> int:
         metavar="PATH",
         help="--debug-dir が保存したノートCSV（notes_clean.csv 等）から、分離・検出を飛ばしてTABだけ作る。--bpm が必須",
     )
-    parser.add_argument("--output", "-o", help="出力ファイルのパス（省略時は標準出力）")
+    parser.add_argument(
+        "--output",
+        "-o",
+        help="出力ファイルのパス（省略時は標準出力）。拡張子が .mid / .midi ならTABではなくMIDIを書く",
+    )
     parser.add_argument("--force", action="store_true", help="既存の出力ファイルを上書きする")
     parser.add_argument(
         "--debug-dir",
@@ -415,6 +419,8 @@ def _run(argv: list[str] | None, stack: contextlib.ExitStack) -> int:
             grid=args.grid,
             **export_kwargs,
         )
+        if output_path is not None and output_path.suffix.lower() in (".mid", ".midi"):
+            tab = to_midi_bytes(notes, bpm)  # ノート0件は ValueError → 下で作成失敗として扱う
         progress(PROGRESS_FINGERING_DONE)
     except Exception as e:
         print(f"エラー: TAB譜の作成に失敗しました: {e}", file=sys.stderr)

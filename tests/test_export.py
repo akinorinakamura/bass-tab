@@ -379,3 +379,57 @@ def test_quantize_note_extrapolation_ignores_short_last_interval():
 def test_quantize_note_extrapolation_unchanged_for_regular_beats():
     beats = [0.0, 0.5, 1.0, 1.5]
     assert quantize_note(2.0, 0.25, 120, beat_times=beats) == (16, 2)
+
+
+def _read_smf(data):
+    """テスト用の最小SMFリーダー。(分解能, テンポ(us/拍), [(on_tick, off_tick, note)]) を返す。"""
+    import struct
+
+    assert data[:4] == b"MThd"
+    _, fmt, ntrk, div = struct.unpack(">IHHH", data[4:14])
+    assert (fmt, ntrk) == (0, 1) and data[14:18] == b"MTrk"
+    (length,) = struct.unpack(">I", data[18:22])
+    trk = data[22 : 22 + length]
+    i, tick, tempo, open_, out = 0, 0, None, {}, []
+    while i < len(trk):
+        d = 0
+        while True:
+            b = trk[i]
+            i += 1
+            d = (d << 7) | (b & 0x7F)
+            if not b & 0x80:
+                break
+        tick += d
+        if trk[i] == 0xFF:
+            kind, ln = trk[i + 1], trk[i + 2]
+            if kind == 0x51:
+                tempo = int.from_bytes(trk[i + 3 : i + 6], "big")
+            i += 3 + ln
+        else:
+            st, note, vel = trk[i], trk[i + 1], trk[i + 2]
+            i += 3
+            if st == 0x90 and vel:
+                open_[note] = tick
+            else:
+                out.append((open_.pop(note), tick, note))
+    return div, tempo, sorted(out)
+
+
+def test_to_midi_bytes_round_trip():
+    from bass_tab.export import to_midi_bytes
+    from bass_tab.models import Note
+
+    notes = [Note(0.0, 0.5, 33), Note(0.5, 0.25, 40), Note(1.0, 1.0, 28)]
+    div, tempo, got = _read_smf(to_midi_bytes(notes, 120.0))
+    assert tempo == 500000
+    t = div * 2  # 120BPM: 1秒 = 2拍
+    assert got == [(0, t // 2, 33), (t // 2, t // 2 + t // 4, 40), (t, t * 2, 28)]
+
+
+def test_to_midi_bytes_rejects_empty():
+    import pytest
+
+    from bass_tab.export import to_midi_bytes
+
+    with pytest.raises(ValueError):
+        to_midi_bytes([], 120.0)
