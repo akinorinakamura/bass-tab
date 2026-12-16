@@ -379,3 +379,4 @@
 {"kind": "refill", "mode": "audit", "created": 3, "run": "https://github.com/akinorinakamura/bass-tab/actions/runs/49729388674", "ts": "2026-12-16T05:49:55Z"}
 {"kind": "usage", "role": "developer", "cost": 0.15596, "tokens": 25026, "turns": 13, "ok": true, "limit_hit": false, "subtype": "success", "ref": "issue#162", "run": "https://github.com/akinorinakamura/bass-tab/actions/runs/49729669126", "ts": "2026-12-16T05:51:46Z"}
 {"kind": "usage", "role": "reviewer", "cost": 0.0682521, "tokens": 14086, "turns": 2, "ok": true, "limit_hit": false, "subtype": "success", "ref": "issue#162", "run": "https://github.com/akinorinakamura/bass-tab/actions/runs/49729669126", "ts": "2026-12-16T05:52:08Z"}
+{"kind": "merge", "pr": 165, "title": "[agent] #162 [指摘] MIDI出力のビート基準がTABとずれる", "run": "https://github.com/akinorinakamura/bass-tab/actions/runs/49729669126", "ts": "2026-12-16T05:52:22Z"}
