@@ -368,3 +368,4 @@
 {"kind": "merge", "pr": 159, "title": "[agent] #156 [提案] CLIで使う最大フレットを指定する --max-fret", "run": "https://github.com/akinorinakamura/bass-tab/actions/runs/49728166999", "ts": "2026-12-16T05:41:49Z"}
 {"kind": "usage", "role": "developer", "cost": 0.32273050000000003, "tokens": 46450, "turns": 19, "ok": true, "limit_hit": false, "subtype": "success", "ref": "issue#157", "run": "https://github.com/akinorinakamura/bass-tab/actions/runs/49728166999", "ts": "2026-12-16T05:43:37Z"}
 {"kind": "usage", "role": "reviewer", "cost": 0.0829316, "tokens": 16972, "turns": 2, "ok": true, "limit_hit": false, "subtype": "success", "ref": "issue#157", "run": "https://github.com/akinorinakamura/bass-tab/actions/runs/49728166999", "ts": "2026-12-16T05:44:03Z"}
+{"kind": "merge", "pr": 160, "title": "[agent] #157 [提案] 曲全体の移動が最小になる運指（DP化）", "run": "https://github.com/akinorinakamura/bass-tab/actions/runs/49728166999", "ts": "2026-12-16T05:44:18Z"}
