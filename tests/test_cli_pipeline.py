@@ -752,3 +752,24 @@ def test_no_separate_invalid_inputs_exit_nonzero(wav, tmp_path, tmp_root, mocks,
     assert "エラー: 入力ファイルが見つかりません" in capsys.readouterr().err
     assert cli.main([str(wav), "--no-separate", "--max-size-mb", "0.0001"]) == cli.EXIT_INVALID_INPUT
     assert "エラー" in capsys.readouterr().err
+
+
+def _irregular_tempo(monkeypatch):
+    beats = tuple(i * 0.5 + (0.15 if i % 2 else 0) for i in range(16))
+    monkeypatch.setattr(cli, "detect_tempo", lambda p, max_size_bytes=None: Tempo(120.0, beats[0], beats))
+
+
+def test_cli_tempo_warning_on_stderr_only(wav, tmp_root, mocks, monkeypatch, capsys):
+    _irregular_tempo(monkeypatch)
+    assert cli.main([str(wav)]) == 0
+    cap = capsys.readouterr()
+    assert "--bpm" in cap.err and "テンポが一定でない" in cap.err
+    assert "テンポが一定でない" not in cap.out
+
+
+def test_cli_tempo_warning_suppressed_by_quiet_and_bpm(wav, tmp_root, mocks, monkeypatch, capsys):
+    _irregular_tempo(monkeypatch)
+    assert cli.main([str(wav), "--quiet"]) == 0
+    assert "テンポが一定でない" not in capsys.readouterr().err
+    assert cli.main([str(wav), "--bpm", "120"]) == 0
+    assert "テンポが一定でない" not in capsys.readouterr().err
