@@ -4,7 +4,7 @@ from __future__ import annotations
 import importlib
 import os
 from collections.abc import Callable, Iterable
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import NamedTuple
 
 from .audio_input import DEFAULT_MAX_SIZE_BYTES, validate_audio_path
@@ -52,6 +52,34 @@ def drop_low_confidence(notes: Iterable[Note], min_confidence: float) -> tuple[l
         else:
             kept.append(n)
     return kept, dropped
+
+
+MAX_TRANSPOSE = 12  # --transpose の上限（±半音）
+
+
+def transpose_notes(
+    notes: Iterable[Note],
+    semitones: int,
+    tuning: tuple[int, ...] = STANDARD_TUNING,
+    max_fret: int = DEFAULT_MAX_FRET,
+    fold_octave: bool = False,
+) -> tuple[list[Note], int]:
+    """全ノートの midi を ``semitones`` だけずらす（純粋関数）。``(ノート列, 音域外として除いた数)`` を返す。
+
+    移調で音域（``min(tuning)`` 〜 ``max(tuning) + max_fret``）の外に出た音は、
+    ``fold_octave`` が真ならオクターブ移動で収め、偽なら既存の音域処理と同じく除く。
+    0 のときは何も変えない。開始時刻・長さ・信頼度は保つ。
+    """
+    if not tuning:
+        raise ValueError("tuning が空です")
+    moved = [replace(n, midi=n.midi + semitones) for n in notes]
+    if semitones == 0:
+        return moved, 0
+    low, high = min(tuning), max(tuning) + max_fret
+    if fold_octave:
+        return fold_to_range(moved, tuning, max_fret), 0
+    kept = [n for n in moved if low <= n.midi <= high]
+    return kept, len(moved) - len(kept)
 
 
 @dataclass
