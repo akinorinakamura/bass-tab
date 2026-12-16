@@ -21,7 +21,7 @@ from .audio_input import (
     write_output_atomic,
 )
 from .debug_output import format_summary, read_notes_csv, save_bass_wav, write_debug_files
-from .export import DEFAULT_GRID, GRIDS, to_midi_bytes, to_text_tab
+from .export import DEFAULT_GRID, GRIDS, check_time_signature_grid, to_midi_bytes, to_text_tab
 from .fingering import assign_fingering, find_hard_passages
 from .models import STRING_COUNT_PRESETS, TUNING_PRESETS, parse_tuning, string_names_for
 from .separate import SeparationError, separated_bass
@@ -335,6 +335,11 @@ def _run(argv: list[str] | None, stack: contextlib.ExitStack) -> int:
         return EXIT_INVALID_INPUT
     if args.grid not in GRIDS:
         print(f"エラー: --grid は {', '.join(map(str, GRIDS))} のどれかで指定してください", file=sys.stderr)
+        return EXIT_INVALID_INPUT
+    try:
+        check_time_signature_grid(beats_per_bar, beat_unit, args.grid)
+    except ValueError as e:
+        print(f"エラー: {e}", file=sys.stderr)
         return EXIT_INVALID_INPUT
     tuning = None  # None = 標準4弦（従来どおり）
     if args.strings is not None and args.tuning is not None:

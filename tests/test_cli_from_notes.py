@@ -139,3 +139,23 @@ def test_too_many_rows_rejected(tmp_path, monkeypatch):
     _write_csv(p, ["0,1,40", "1,2,40", "2,3,40"])
     with pytest.raises(debug_output.InputValidationError, match="行数"):
         debug_output.read_notes_csv(p)
+
+
+@pytest.mark.parametrize(
+    "sig, grid, ok",
+    [("5/8", 12, False), ("7/8", 12, False), ("3/16", 8, False), ("3/4", 12, True), ("6/8", 12, True), ("4/4", 16, True)],
+)
+@pytest.mark.parametrize("from_notes", [True, False])
+def test_time_signature_grid_combination(notes_csv, tmp_path, forbidden, capsys, sig, grid, ok, from_notes):
+    if ok and not from_notes:
+        pytest.skip("通常入力の正常系は test_cli_pipeline 側で確認")
+    src = ["--from-notes", str(notes_csv)] if from_notes else [str(tmp_path / "a.wav")]
+    argv = [*src, "--bpm", "100", "--time-signature", sig, "--grid", str(grid), "-q", "-o", str(tmp_path / "o.txt")]
+    code = cli.main(argv)
+    err = capsys.readouterr().err
+    if ok:
+        assert code == 0
+    else:
+        # forbidden により、分離・検出が呼ばれたら AssertionError で失敗する
+        assert code == cli.EXIT_INVALID_INPUT
+        assert f"拍子 {sig}" in err and f"grid {grid}" in err and "使える grid は" in err

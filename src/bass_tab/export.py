@@ -30,6 +30,14 @@ def _validate_grid(grid: int) -> None:
         raise ValueError("grid は " + ", ".join(map(str, GRIDS)) + " のどれかにしてください")
 
 
+def check_time_signature_grid(beats_per_bar: int, beat_unit: int, grid: int) -> None:
+    """拍子と grid の組み合わせが小節を等間隔の列に分けられるか検査する（CLI と to_text_tab で共有）。"""
+    if beats_per_bar * grid % beat_unit != 0:
+        usable = [g for g in GRIDS if beats_per_bar * g % beat_unit == 0]
+        hint = "使える grid は " + ", ".join(map(str, usable)) if usable else "使える grid がありません"
+        raise ValueError(f"拍子 {beats_per_bar}/{beat_unit} は grid {grid} では使えません。{hint}")
+
+
 def _validate(bpm: float, beats_per_bar: int, beat_unit: int, max_width: int, grid: int = DEFAULT_GRID) -> None:
     if bpm <= 0:
         raise ValueError("bpm は正の数にしてください")
@@ -38,8 +46,7 @@ def _validate(bpm: float, beats_per_bar: int, beat_unit: int, max_width: int, gr
     if max_width <= 0:
         raise ValueError("max_width は正の整数にしてください")
     _validate_grid(grid)
-    if beats_per_bar * grid % beat_unit != 0:
-        raise ValueError(f"拍子 {beats_per_bar}/{beat_unit} は grid {grid} では小節を等間隔の列に分けられません")
+    check_time_signature_grid(beats_per_bar, beat_unit, grid)
 
 
 def _beat_position(t: float, beats: list[float], bpm: float) -> float:
