@@ -45,6 +45,9 @@ EXIT_INVALID_INPUT = 2
 EXIT_SEPARATION_FAILED = 3
 EXIT_TRANSCRIPTION_FAILED = 4
 EXIT_OUTPUT_FAILED = 5
+EXIT_INTERRUPTED = 130  # Ctrl+C（128 + SIGINT）
+
+MESSAGE_INTERRUPTED = "中断しました"
 
 # 進捗メッセージ（標準エラー出力に出す。文言はここにまとめる）
 PROGRESS_VALIDATE_START = "[1/6] 入力を検証しています..."
@@ -193,8 +196,13 @@ def _make_notify(quiet: bool):
 
 def main(argv: list[str] | None = None) -> int:
     # 区間の切り出しで作る一時ファイルは、成功・失敗とも with を抜ける時に削除される
-    with contextlib.ExitStack() as stack:
-        return _run(argv, stack)
+    try:
+        with contextlib.ExitStack() as stack:
+            return _run(argv, stack)
+    except KeyboardInterrupt:
+        # Ctrl+C。with と各処理の finally で一時ファイルは削除済み。トレースバックは出さない
+        print(MESSAGE_INTERRUPTED, file=sys.stderr)
+        return EXIT_INTERRUPTED
 
 
 def _separate_and_transcribe(
