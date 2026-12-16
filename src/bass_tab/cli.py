@@ -219,7 +219,11 @@ def _separate_and_transcribe(
                         bass_wav, max_size_bytes=sys.maxsize, engine=args.engine, **tuning_kwargs, **fold_kwargs
                     )
                 else:
-                    save_bass_wav(debug_dir, bass_wav)  # 一時ディレクトリが消える前に退避
+                    try:
+                        save_bass_wav(debug_dir, bass_wav)  # 一時ディレクトリが消える前に退避
+                    except OSError as e:
+                        print(f"エラー: デバッグ用ファイルを書き込めません: {e}", file=sys.stderr)
+                        return None, EXIT_OUTPUT_FAILED
                     notes = transcribe(
                         bass_wav,
                         max_size_bytes=sys.maxsize,
@@ -240,11 +244,6 @@ def _separate_and_transcribe(
                     )
                 clear_audio_cache()  # ステムの波形は音量測定までで用済み
                 progress(PROGRESS_TRANSCRIBE_DONE)
-            except OSError as e:
-                if debug_dir is None:
-                    raise
-                print(f"エラー: デバッグ用ファイルを書き込めません: {e}", file=sys.stderr)
-                return None, EXIT_OUTPUT_FAILED
             except (TranscriptionError, InputValidationError) as e:
                 print(f"エラー: 音程検出に失敗しました: {e}", file=sys.stderr)
                 return None, EXIT_TRANSCRIPTION_FAILED
