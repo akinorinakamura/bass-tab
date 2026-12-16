@@ -428,6 +428,27 @@ def test_to_midi_bytes_round_trip():
     assert got == [(0, t // 2, 33), (t // 2, t // 2 + t // 4, 40), (t, t * 2, 28)]
 
 
+def test_to_midi_bytes_offset_shifts_first_beat_to_tick_zero():
+    from bass_tab.export import to_midi_bytes
+    from bass_tab.models import Note
+
+    notes = [Note(1.0, 0.5, 33), Note(1.5, 0.5, 40)]
+    div, _, got = _read_smf(to_midi_bytes(notes, 120.0, offset=1.0))
+    assert got == [(0, div, 33), (div, div * 2, 40)]
+    # offset=0 は従来と同じバイト列
+    assert to_midi_bytes(notes, 120.0, offset=0.0) == to_midi_bytes(notes, 120.0)
+
+
+def test_to_midi_bytes_same_pitch_overlap_keeps_second_note_length():
+    from bass_tab.export import to_midi_bytes
+    from bass_tab.models import Note
+
+    notes = [Note(0.0, 1.0, 33), Note(0.5, 0.5, 33)]
+    div, _, got = _read_smf(to_midi_bytes(notes, 120.0))
+    t = div * 2
+    assert got == [(0, t // 2, 33), (t // 2, t, 33)]
+
+
 def test_to_midi_bytes_rejects_empty():
     import pytest
 
