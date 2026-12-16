@@ -35,6 +35,9 @@ from .transcribe import (
     transcribe,
 )
 
+MIN_WIDTH = 20  # --width の下限。1小節がこれより長いときは、小節を単独の行にして出す（to_text_tab の挙動）
+DEFAULT_WIDTH = 80
+
 TIME_SIGNATURE_UNITS = (1, 2, 4, 8, 16)  # export.py の制約に合わせる
 
 EXIT_UNEXPECTED = 1
@@ -84,6 +87,17 @@ def _non_negative_finite_float(text: str) -> float:
         raise argparse.ArgumentTypeError(f"数値で指定してください: {text!r}") from None
     if not math.isfinite(value) or value < 0:
         raise argparse.ArgumentTypeError(f"0 以上の有限の数（秒）で指定してください: {text!r}")
+    return value
+
+
+def _width_int(text: str) -> int:
+    """argparse の type 用。MIN_WIDTH 以上の整数だけを受け付ける。"""
+    try:
+        value = int(text)
+    except ValueError:
+        raise argparse.ArgumentTypeError(f"整数で指定してください: {text!r}") from None
+    if value < MIN_WIDTH:
+        raise argparse.ArgumentTypeError(f"{MIN_WIDTH} 以上の整数で指定してください: {text!r}")
     return value
 
 
@@ -299,6 +313,14 @@ def _run(argv: list[str] | None, stack: contextlib.ExitStack) -> int:
         help="量子化の細かさ（全音符の分割数: " + ", ".join(map(str, GRIDS)) + "。12 は3連系。既定: %(default)s）",
     )
     parser.add_argument(
+        "--width",
+        type=_width_int,
+        default=DEFAULT_WIDTH,
+        metavar="N",
+        help=f"TABを折り返す桁数（{MIN_WIDTH} 以上の整数、既定: %(default)s）。"
+        "1小節が収まらないときは、その小節を単独の行にする",
+    )
+    parser.add_argument(
         "--fold-octave",
         action="store_true",
         help="弾ける音域の外の音を1オクターブずつ動かして収める（低すぎる音は上げ、高すぎる音は下げる。既定: オフ）",
@@ -466,6 +488,7 @@ def _run(argv: list[str] | None, stack: contextlib.ExitStack) -> int:
             beat_unit=beat_unit,
             bpm_auto=args.bpm is None,
             grid=args.grid,
+            max_width=args.width,
             **export_kwargs,
         )
         if output_path is not None and output_path.suffix.lower() in (".mid", ".midi"):
