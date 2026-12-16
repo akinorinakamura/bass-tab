@@ -26,7 +26,7 @@ from .fingering import assign_fingering, find_hard_passages
 from .models import STRING_COUNT_PRESETS, TUNING_PRESETS, parse_tuning, string_names_for
 from .separate import SeparationError, separated_bass
 from .tempo import MAX_BPM, MIN_BPM, check_tempo, detect_tempo, format_tempo_warning, is_valid_bpm
-from .transcribe import DEFAULT_ENGINE, ENGINES, TranscriptionError, transcribe
+from .transcribe import DEFAULT_ENGINE, ENGINES, TranscribeStats, TranscriptionError, transcribe
 
 TIME_SIGNATURE_UNITS = (1, 2, 4, 8, 16)  # export.py の制約に合わせる
 
@@ -331,6 +331,8 @@ def _run(argv: list[str] | None, stack: contextlib.ExitStack) -> int:
     fold_kwargs = {"fold_octave": True} if args.fold_octave else {}
     progress = _make_progress(args.quiet)
     fold_kwargs["notify"] = _make_notify(args.quiet)
+    stats = TranscribeStats()
+    fold_kwargs["stats"] = stats
     max_size = int(args.max_size_mb * 1024 * 1024)
     progress(PROGRESS_VALIDATE_START)
     output_path = None
@@ -484,6 +486,8 @@ def _run(argv: list[str] | None, stack: contextlib.ExitStack) -> int:
                 lowest_midi=min(midis, default=None),
                 highest_midi=max(midis, default=None),
                 string_range=(min(strings), max(strings)) if strings else None,
+                out_of_range_count=stats.out_of_range,
+                octave_folded_count=stats.octave_folded,
             ),
             file=sys.stderr,
         )
