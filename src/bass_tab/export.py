@@ -55,6 +55,17 @@ def _beat_position(t: float, beats: list[float], bpm: float) -> float:
     return i + (t - beats[i]) / (beats[i + 1] - beats[i])
 
 
+def _steps_per_beat(beats_per_bar: int, beat_unit: int, grid: int) -> int:
+    """1拍が何列か。割り切れないときは 0（区切りを出さない）。
+
+    6/8・9/8・12/8 のような複合拍子は、8分音符3つを1拍とする。
+    """
+    group = 3 if beat_unit == 8 and beats_per_bar > 3 and beats_per_bar % 3 == 0 else 1
+    if grid * group % beat_unit != 0:
+        return 0
+    return grid * group // beat_unit
+
+
 MAX_BARS = 20_000  # TAB 1曲あたりの小節数の上限（メモリ暴走の防止）
 
 
@@ -133,6 +144,7 @@ def to_text_tab(
     ``show_duration`` が True のとき、2列以上の長さの音の後ろに「=」を付ける
     （同じ弦の次の音の手前まで。False なら従来と同じ出力）。
     ``grid`` は量子化の細かさ（全音符の分割数。8・12・16。既定 16）。
+    音のない拍の頭の列は、先頭の「-」が「.」になる（6/8 などの複合拍子は付点4分ごと）。
     """
     _validate(bpm, beats_per_bar, beat_unit, max_width, grid)
     if not math.isfinite(offset) or offset < 0:
@@ -194,7 +206,13 @@ def to_text_tab(
     cell = digits + 1  # 隣接する音が連結して読めないよう1文字の余白を持つ
 
     # bars[bar][string] = 文字列
-    cells = [[["-" * cell] * steps_per_bar for _ in names] for _ in range(n_bars)]
+    # 拍の頭の空き列は、先頭の「-」を「.」にして拍の区切りを示す（列幅・行長は変えない）
+    beat_steps = _steps_per_beat(beats_per_bar, beat_unit, grid)
+    blank = ["-" * cell] * steps_per_bar
+    if beat_steps:
+        mark = "." + "-" * (cell - 1)
+        blank = [mark if c % beat_steps == 0 else "-" * cell for c in range(steps_per_bar)]
+    cells = [[list(blank) for _ in names] for _ in range(n_bars)]
     start_fret = {(a.string, s): a.fret for s, a in placed}
     for step, a in placed:
         bar, col = divmod(step, steps_per_bar)
