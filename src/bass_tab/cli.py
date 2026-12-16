@@ -25,7 +25,7 @@ from .export import DEFAULT_GRID, GRIDS, to_text_tab
 from .fingering import assign_fingering, find_hard_passages
 from .models import STRING_COUNT_PRESETS, TUNING_PRESETS, parse_tuning, string_names_for
 from .separate import SeparationError, separated_bass
-from .tempo import MAX_BPM, MIN_BPM, detect_tempo, is_valid_bpm
+from .tempo import MAX_BPM, MIN_BPM, check_tempo, detect_tempo, format_tempo_warning, is_valid_bpm
 from .transcribe import DEFAULT_ENGINE, ENGINES, TranscriptionError, transcribe
 
 TIME_SIGNATURE_UNITS = (1, 2, 4, 8, 16)  # export.py の制約に合わせる
@@ -392,6 +392,10 @@ def _run(argv: list[str] | None, stack: contextlib.ExitStack) -> int:
             bpm, offset, beats = tempo.bpm, tempo.offset, list(tempo.beats)
             if tempo.warning:
                 print(f"警告: {tempo.warning}", file=sys.stderr)
+            if not args.quiet:
+                tempo_message = format_tempo_warning(check_tempo(bpm, beats))
+                if tempo_message:
+                    print(tempo_message, file=sys.stderr)
             progress(PROGRESS_TEMPO_DONE)
         progress(PROGRESS_FINGERING_START)
         export_kwargs = {}

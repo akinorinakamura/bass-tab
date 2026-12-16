@@ -108,3 +108,50 @@ def test_loads_at_analysis_sample_rate_and_passes_it_on(tmp_path, monkeypatch):
     monkeypatch.setitem(sys.modules, "librosa", mod)
     detect_tempo(_wav(tmp_path))
     assert calls == {"load_sr": 22050, "beat_sr": 22050, "time_sr": 22050}
+
+
+def _clicks(intervals):
+    t, out = 0.0, [0.0]
+    for i in intervals:
+        t += i
+        out.append(t)
+    return out
+
+
+def test_check_tempo_steady_clicks_no_warning():
+    from bass_tab.tempo import check_tempo
+
+    check = check_tempo(120.0, _clicks([0.5] * 16))
+    assert not check.unstable
+    assert check.alternative_bpm is None
+    assert not check.should_warn
+
+
+def test_check_tempo_flags_irregular_beats():
+    from bass_tab.tempo import check_tempo
+
+    check = check_tempo(120.0, _clicks([0.4, 0.6] * 8))
+    assert check.unstable
+    assert check.should_warn
+
+
+def test_check_tempo_returns_alternative_for_double_and_half():
+    from bass_tab.tempo import check_tempo
+
+    assert check_tempo(60.0, _clicks([0.5] * 16)).alternative_bpm == pytest.approx(120.0)
+    assert check_tempo(120.0, _clicks([1.0] * 16)).alternative_bpm == pytest.approx(60.0)
+
+
+def test_check_tempo_too_few_or_invalid_beats_no_warning():
+    from bass_tab.tempo import check_tempo
+
+    assert not check_tempo(120.0, [0.0, 0.5]).should_warn
+    assert not check_tempo(120.0, [0.0, 0.5, 0.5, 1.0, 1.5]).should_warn
+
+
+def test_format_tempo_warning_mentions_bpm_option():
+    from bass_tab.tempo import check_tempo, format_tempo_warning
+
+    assert format_tempo_warning(check_tempo(120.0, _clicks([0.5] * 8))) == ""
+    msg = format_tempo_warning(check_tempo(60.0, _clicks([0.5] * 8)))
+    assert "--bpm" in msg and "\n" not in msg

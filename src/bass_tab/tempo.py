@@ -5,6 +5,7 @@ import importlib
 import math
 import os
 import warnings
+from collections.abc import Sequence
 from dataclasses import dataclass
 
 from .audio_load import SAMPLE_RATE
@@ -61,6 +62,61 @@ def detect_tempo(
     except Exception:
         return Tempo(bpm)
     return Tempo(bpm, times[0], tuple(times))
+
+
+@dataclass(frozen=True)
+class TempoCheck:
+    unstable: bool  # ビート間隔のばらつきが閾値を超えた
+    variation: float  # ビート間隔の変動係数（標準偏差 / 平均）。判定できないときは 0
+    alternative_bpm: float | None = None  # 検出BPMが倍・半分にずれていそうなときの代替BPM
+
+    @property
+    def should_warn(self) -> bool:
+        return self.unstable or self.alternative_bpm is not None
+
+
+MAX_BEAT_VARIATION = 0.15  # これを超えるとテンポが揺れているとみなす
+MIN_BEATS_FOR_CHECK = 4  # 判定に必要な最小ビート数
+RATIO_TOLERANCE = 0.1  # 倍・半分とみなす比率の許容誤差
+
+
+def check_tempo(bpm: float, beats: Sequence[float]) -> TempoCheck:
+    """ビート列から、テンポの揺れと倍・半分のずれを調べる純粋関数。
+
+    ビートが少ない・不正なときは問題なし（警告なし）として返す。自動補正はしない。
+    """
+    if len(beats) < MIN_BEATS_FOR_CHECK:
+        return TempoCheck(False, 0.0)
+    intervals = [b - a for a, b in zip(beats, beats[1:])]
+    if any(not math.isfinite(i) or i <= 0 for i in intervals):
+        return TempoCheck(False, 0.0)
+    mean = sum(intervals) / len(intervals)
+    variance = sum((i - mean) ** 2 for i in intervals) / len(intervals)
+    variation = math.sqrt(variance) / mean
+    ordered = sorted(intervals)
+    mid = len(ordered) // 2
+    median = ordered[mid] if len(ordered) % 2 else (ordered[mid - 1] + ordered[mid]) / 2
+    beat_bpm = 60.0 / median
+    alternative = None
+    if bpm > 0:
+        ratio = beat_bpm / bpm
+        if (abs(ratio - 2.0) <= 2.0 * RATIO_TOLERANCE or abs(ratio - 0.5) <= 0.5 * RATIO_TOLERANCE) and is_valid_bpm(
+            beat_bpm
+        ):
+            alternative = beat_bpm
+    return TempoCheck(variation > MAX_BEAT_VARIATION, variation, alternative)
+
+
+def format_tempo_warning(check: TempoCheck) -> str:
+    """テンポ警告文（1行）を作る。警告なしなら空文字。"""
+    if not check.should_warn:
+        return ""
+    reasons = []
+    if check.unstable:
+        reasons.append("曲のテンポが一定でない可能性があります")
+    if check.alternative_bpm is not None:
+        reasons.append(f"BPMが倍または半分に検出された可能性があります（候補: {check.alternative_bpm:.0f}）")
+    return f"警告: {'。また、'.join(reasons)}。リズムが崩れる場合は --bpm で指定してください"
 
 
 def detect_bpm(
