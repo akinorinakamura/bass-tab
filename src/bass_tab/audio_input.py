@@ -301,7 +301,7 @@ def validate_output_path(
 
 def write_output_atomic(
     path: str | os.PathLike[str],
-    text: str,
+    text: str | bytes,
     input_path: str | os.PathLike[str] | None = None,
     force: bool = False,
 ) -> None:
@@ -312,7 +312,11 @@ def write_output_atomic(
     target = validate_output_path(path, input_path=input_path, force=force)
     fd, tmp_name = tempfile.mkstemp(dir=target.parent, prefix=f".{target.name}.", suffix=".tmp")
     try:
-        with os.fdopen(fd, "w", encoding="utf-8") as f:
+        if isinstance(text, bytes):
+            f = os.fdopen(fd, "wb")
+        else:
+            f = os.fdopen(fd, "w", encoding="utf-8")
+        with f:
             f.write(text)
         if os.name == "posix":
             try:

@@ -15,6 +15,7 @@ from __future__ import annotations
 import bisect
 import math
 import statistics
+import struct
 
 from bass_tab.models import STANDARD_STRING_NAMES, STANDARD_TUNING, Assignment, Note, midi_to_note_name
 
@@ -234,3 +235,48 @@ def to_text_tab(
         for n in sorted(skipped, key=lambda x: x.start):
             out.append(f"#   {n.start:.2f}秒 MIDI {n.midi}")
     return "\n".join(out).rstrip("\n") + "\n"
+
+
+MIDI_TICKS_PER_QUARTER = 480
+MIDI_VELOCITY = 100
+
+
+def _vlq(value: int) -> bytes:
+    """MIDI の可変長数値。"""
+    out = [value & 0x7F]
+    value >>= 7
+    while value:
+        out.append((value & 0x7F) | 0x80)
+        value >>= 7
+    return bytes(reversed(out))
+
+
+def to_midi_bytes(notes: list[Note], bpm: float) -> bytes:
+    """ノート列を標準MIDI（SMF format 0、1トラック）のバイト列にする（純粋関数、依存なし）。
+
+    テンポは ``bpm`` の一定値。時刻（秒）は ``bpm`` で tick に直す（分解能 480 tick/4分音符）。
+    ノートが0件なら ValueError。
+    """
+    if not (math.isfinite(bpm) and bpm > 0):
+        raise ValueError("bpm は正の数にしてください")
+    if not notes:
+        raise ValueError("MIDIに書き出すノートがありません")
+    tick_per_sec = bpm / 60.0 * MIDI_TICKS_PER_QUARTER
+    events: list[tuple[int, int, int]] = []  # (tick, 0=off / 1=on, ノート番号)。同tickはoffが先
+    for n in notes:
+        if not 0 <= n.midi <= 127:
+            raise ValueError(f"MIDIノート番号が範囲外です: {n.midi}")
+        on = max(0, round(n.start * tick_per_sec))
+        off = max(on + 1, round((n.start + max(n.duration, 0.0)) * tick_per_sec))
+        events.append((on, 1, n.midi))
+        events.append((off, 0, n.midi))
+    events.sort()
+    track = bytearray()
+    track += _vlq(0) + b"\xff\x51\x03" + round(60_000_000 / bpm).to_bytes(3, "big")
+    prev = 0
+    for tick, kind, midi in events:
+        track += _vlq(tick - prev) + bytes([0x90 if kind else 0x80, midi, MIDI_VELOCITY if kind else 0])
+        prev = tick
+    track += _vlq(0) + b"\xff\x2f\x00"
+    header = b"MThd" + struct.pack(">IHHH", 6, 0, 1, MIDI_TICKS_PER_QUARTER)
+    return header + b"MTrk" + struct.pack(">I", len(track)) + bytes(track)

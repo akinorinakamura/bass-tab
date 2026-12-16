@@ -100,3 +100,23 @@ def test_hard_passage_warning_on_stderr_not_in_tab(notes_csv, tmp_path, forbidde
 def test_no_hard_passage_no_warning(notes_csv, forbidden, capsys):
     assert cli.main(["--from-notes", str(notes_csv), "--bpm", "120"]) == 0
     assert "弾きにくい" not in capsys.readouterr().err
+
+
+def test_output_mid(notes_csv, tmp_path, forbidden):
+    out = tmp_path / "out.mid"
+    args = ["--from-notes", str(notes_csv), "--bpm", "90", "-o", str(out), "-q"]
+    assert cli.main(args) == 0
+    data = out.read_bytes()
+    assert data[:4] == b"MThd"
+    assert round(60_000_000 / 90).to_bytes(3, "big") in data
+    assert cli.main(args) == cli.EXIT_INVALID_INPUT
+    assert out.read_bytes() == data  # --force なしでは上書きしない
+    assert cli.main([*args, "--force"]) == 0
+
+
+def test_output_mid_no_notes_is_error(tmp_path, forbidden):
+    csv = tmp_path / "empty.csv"
+    debug_output.write_notes_clean(csv, [])
+    out = tmp_path / "out.mid"
+    assert cli.main(["--from-notes", str(csv), "--bpm", "90", "-o", str(out), "-q"]) == cli.EXIT_UNEXPECTED
+    assert not out.exists()
