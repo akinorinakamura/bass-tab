@@ -5,6 +5,7 @@ import csv
 import importlib
 import math
 import shutil
+import sys
 from collections.abc import Sequence
 from pathlib import Path
 
@@ -230,7 +231,13 @@ def write_debug_files(
     _prepare_debug_dir(debug_dir)
     write_notes_raw(debug_dir / "notes_raw.csv", raw)
     write_notes_clean(debug_dir / "notes_clean.csv", notes)
-    midi_saved = write_midi(debug_dir / "notes.mid", notes)
+    midi_failed = False
+    try:
+        midi_saved = write_midi(debug_dir / "notes.mid", notes)
+    except Exception as e:  # MIDIは補助出力。失敗しても本来の出力（TAB）を止めない
+        print(f"警告: notes.mid を保存できませんでした: {e}", file=sys.stderr)
+        midi_saved = False
+        midi_failed = True
     lines = [
         f"{LABEL_BPM}: {bpm:g}",
         f"最初の拍の時刻（秒）: {offset:.3f}",
@@ -244,6 +251,8 @@ def write_debug_files(
         lines.extend(f"  {s:.2f} - {e:.2f}" for s, e in silent_regions)
     else:
         lines.append("ベースなしと判定した区間: なし")
-    if not midi_saved:
+    if midi_failed:
+        lines.append("（notes.mid の保存に失敗しました）")
+    elif not midi_saved:
         lines.append("（pretty_midi が無いため notes.mid は保存していません）")
     (debug_dir / "summary.txt").write_text("\n".join(lines) + "\n", encoding="utf-8")

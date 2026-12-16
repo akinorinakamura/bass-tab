@@ -227,6 +227,9 @@ def main(argv: list[str] | None = None) -> int:
         # Ctrl+C。with と各処理の finally で一時ファイルは削除済み。トレースバックは出さない
         print(MESSAGE_INTERRUPTED, file=sys.stderr)
         return EXIT_INTERRUPTED
+    except Exception as e:  # 想定外の例外でもトレースバックは出さない
+        print(f"エラー: 予期しない問題が起きました: {e}", file=sys.stderr)
+        return EXIT_UNEXPECTED
 
 
 def _separate_and_transcribe(
