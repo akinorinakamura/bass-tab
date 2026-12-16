@@ -36,6 +36,22 @@ class RawNote(NamedTuple):
     end: float
     midi: int
     amplitude: float
+    confidence: float | None = None  # 検出方式が出すときだけ（pYIN の有声確率の平均）
+
+
+def drop_low_confidence(notes: Iterable[Note], min_confidence: float) -> tuple[list[Note], int]:
+    """信頼度が ``min_confidence`` 未満のノートを除く（純粋関数）。``(残り, 除いた数)`` を返す。
+
+    信頼度が None のノート（Basic Pitch やCSV由来）は判断できないので残す。
+    """
+    kept: list[Note] = []
+    dropped = 0
+    for n in notes:
+        if n.confidence is not None and n.confidence < min_confidence:
+            dropped += 1
+        else:
+            kept.append(n)
+    return kept, dropped
 
 
 @dataclass

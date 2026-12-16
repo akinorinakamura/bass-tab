@@ -386,7 +386,7 @@ def test_debug_dir_saves_files(wav, tmp_path, tmp_root, debug_mocks):
     assert cli.main([str(wav), "--debug-dir", str(d), "-o", str(tmp_path / "o.txt")]) == 0
     assert (d / "bass.wav").read_bytes() == b"stem"
     raw = (d / "notes_raw.csv").read_text(encoding="utf-8").splitlines()
-    assert raw[0] == "start,end,midi,name,amplitude"
+    assert raw[0] == "start,end,midi,name,amplitude,confidence"
     assert len(raw) == 3 and "A1" in raw[1]
     assert len((d / "notes_clean.csv").read_text(encoding="utf-8").splitlines()) == 3
     summary = (d / "summary.txt").read_text(encoding="utf-8")

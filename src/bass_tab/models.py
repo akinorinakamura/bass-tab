@@ -8,7 +8,7 @@
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 
 # 標準の4弦ベース（低い弦から）：E1 A1 D2 G2
 STANDARD_TUNING: tuple[int, ...] = (28, 33, 38, 43)
@@ -85,6 +85,8 @@ class Note:
     start: float  # 開始時刻（秒）
     duration: float  # 長さ（秒）
     midi: int  # MIDI ノート番号
+    # 音の確からしさ（0〜1）。検出方式が出さないときは None。ノートの同一性には使わない
+    confidence: float | None = field(default=None, compare=False)
 
 
 @dataclass(frozen=True)
