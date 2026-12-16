@@ -120,3 +120,22 @@ def test_output_mid_no_notes_is_error(tmp_path, forbidden):
     out = tmp_path / "out.mid"
     assert cli.main(["--from-notes", str(csv), "--bpm", "90", "-o", str(out), "-q"]) == cli.EXIT_UNEXPECTED
     assert not out.exists()
+
+
+def _write_csv(path, rows):
+    path.write_text("start,end,midi\n" + "".join(f"{r}\n" for r in rows), encoding="utf-8")
+
+
+def test_huge_time_rejected(tmp_path, forbidden, capsys):
+    p = tmp_path / "n.csv"
+    _write_csv(p, ["1e9,1000000001,40"])
+    assert cli.main(["--from-notes", str(p), "--bpm", "100", "-q"]) == cli.EXIT_INVALID_INPUT
+    assert "大きすぎ" in capsys.readouterr().err
+
+
+def test_too_many_rows_rejected(tmp_path, monkeypatch):
+    monkeypatch.setattr(debug_output, "MAX_NOTE_ROWS", 2)
+    p = tmp_path / "n.csv"
+    _write_csv(p, ["0,1,40", "1,2,40", "2,3,40"])
+    with pytest.raises(debug_output.InputValidationError, match="行数"):
+        debug_output.read_notes_csv(p)
