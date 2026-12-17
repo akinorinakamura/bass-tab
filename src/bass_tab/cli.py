@@ -5,6 +5,7 @@ import math
 import os
 import re
 import sys
+import time
 
 from . import __version__
 from .audio_load import clear_cache as clear_audio_cache
@@ -65,6 +66,14 @@ PROGRESS_FINGERING_START = "[5/6] 弦とフレットを割り当てています.
 PROGRESS_FINGERING_DONE = "[5/6] 弦とフレットの割り当てが完了しました"
 PROGRESS_OUTPUT_START = "[6/6] TAB譜を出力しています..."
 PROGRESS_OUTPUT_DONE = "[6/6] TAB譜の出力が完了しました"
+
+# 処理時間の内訳に使う段階名
+STAGE_SEPARATE = "分離"
+STAGE_TRANSCRIBE = "音程検出"
+STAGE_TEMPO = "BPM"
+STAGE_FINGERING = "運指"
+
+_clock = time.perf_counter  # テストで差し替えられるように、呼ぶ時に参照する
 
 HARD_PASSAGE_MAX_BARS = 10  # 警告に並べる小節番号の上限
 
@@ -234,7 +243,7 @@ def main(argv: list[str] | None = None) -> int:
 
 
 def _separate_and_transcribe(
-    work_input, args, tuning_kwargs, fold_kwargs, debug_dir, max_size, progress, raw_notes, silent_regions
+    work_input, args, tuning_kwargs, fold_kwargs, debug_dir, max_size, progress, raw_notes, silent_regions, timings
 ):
     """分離 → 音程検出 → 無音除去。成功時は (ノート列, 0)、失敗時は (None, 終了コード)。"""
     try:
@@ -243,12 +252,15 @@ def _separate_and_transcribe(
             bass_source = contextlib.nullcontext(work_input)  # 入力をそのままベース単体として扱う
         else:
             progress(PROGRESS_SEPARATE_START)
+            separate_started = _clock()
             bass_source = separated_bass(work_input, max_size_bytes=max_size)
         with bass_source as bass_wav:
             if not args.no_separate:
+                timings[STAGE_SEPARATE] = _clock() - separate_started
                 progress(PROGRESS_SEPARATE_DONE)
             try:
                 progress(PROGRESS_TRANSCRIBE_START)
+                transcribe_started = _clock()
                 # 分離ステムは自前の出力（入力より大きくなりうる）なのでサイズ上限は掛けない
                 if debug_dir is None:
                     notes = transcribe(
@@ -279,6 +291,7 @@ def _separate_and_transcribe(
                         file=sys.stderr,
                     )
                 clear_audio_cache()  # ステムの波形は音量測定までで用済み
+                timings[STAGE_TRANSCRIBE] = _clock() - transcribe_started
                 progress(PROGRESS_TRANSCRIBE_DONE)
             except (TranscriptionError, InputValidationError) as e:
                 print(f"エラー: 音程検出に失敗しました: {e}", file=sys.stderr)
@@ -507,11 +520,12 @@ def _run(argv: list[str] | None, stack: contextlib.ExitStack) -> int:
 
     raw_notes: list = []
     silent_regions: list = []
+    timings: dict[str, float] = {}  # 実行した段階だけ入れる（省いた段階は載せない）
     if notes_from_csv is not None:
         notes = notes_from_csv  # 分離・音程検出は行わない
     else:
         notes, code = _separate_and_transcribe(
-            work_input, args, tuning_kwargs, fold_kwargs, debug_dir, max_size, progress, raw_notes, silent_regions
+            work_input, args, tuning_kwargs, fold_kwargs, debug_dir, max_size, progress, raw_notes, silent_regions, timings
         )
         if notes is None:
             return code
@@ -546,6 +560,7 @@ def _run(argv: list[str] | None, stack: contextlib.ExitStack) -> int:
         beats: list[float] = []
         if bpm is None:
             progress(PROGRESS_TEMPO_START)
+            tempo_started = _clock()
             tempo = detect_tempo(work_input, max_size_bytes=max_size)
             bpm, offset, beats = tempo.bpm, tempo.offset, list(tempo.beats)
             if tempo.warning:
@@ -554,8 +569,10 @@ def _run(argv: list[str] | None, stack: contextlib.ExitStack) -> int:
                 tempo_message = format_tempo_warning(check_tempo(bpm, beats))
                 if tempo_message:
                     print(tempo_message, file=sys.stderr)
+            timings[STAGE_TEMPO] = _clock() - tempo_started
             progress(PROGRESS_TEMPO_DONE)
         progress(PROGRESS_FINGERING_START)
+        fingering_started = _clock()
         export_kwargs = {}
         if tuning is not None:
             export_kwargs["string_names"] = string_names_for(tuning)
@@ -577,6 +594,7 @@ def _run(argv: list[str] | None, stack: contextlib.ExitStack) -> int:
         )
         if output_path is not None and output_path.suffix.lower() in (".mid", ".midi"):
             tab = to_midi_bytes(notes, bpm, offset)  # ノート0件は ValueError → 下で作成失敗として扱う
+        timings[STAGE_FINGERING] = _clock() - fingering_started
         progress(PROGRESS_FINGERING_DONE)
     except Exception as e:
         print(f"エラー: TAB譜の作成に失敗しました: {e}", file=sys.stderr)
@@ -592,6 +610,7 @@ def _run(argv: list[str] | None, stack: contextlib.ExitStack) -> int:
                 offset=offset,
                 unplayable_count=len(result.unplayable),
                 silent_regions=silent_regions,
+                timings=timings,
             )
         except OSError as e:
             print(f"エラー: デバッグ用ファイルを書き込めません: {e}", file=sys.stderr)
@@ -651,6 +670,7 @@ def _run(argv: list[str] | None, stack: contextlib.ExitStack) -> int:
                 octave_folded_count=stats.octave_folded,
                 low_confidence_count=low_confidence_count,
                 octave_jump_fixed_count=octave_jump_fixed,
+                timings=timings,
             ),
             file=sys.stderr,
         )

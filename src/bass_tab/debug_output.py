@@ -29,10 +29,24 @@ BPM_AUTO = "自動検出"
 BPM_MANUAL = "手動指定"
 SUMMARY_TITLE = "--- 処理結果の要約 ---"
 SUMMARY_NONE = "なし"
+LABEL_TIME = "処理時間"
+LABEL_TOTAL_TIME = "合計"
 
 
 def note_name(midi: int) -> str:
     return f"{_NAMES[midi % 12]}{midi // 12 - 1}"
+
+
+def format_timings(timings: dict[str, float]) -> str:
+    """段階名→秒数の辞書を「分離 83.2秒 / 音程検出 12.1秒 / 合計 95.3秒」の1行にする。
+
+    辞書の順に並べ、最後に合計を付ける。空なら空文字（実行しなかった段階は辞書に入れない）。
+    """
+    if not timings:
+        return ""
+    parts = [f"{name} {seconds:.1f}秒" for name, seconds in timings.items()]
+    parts.append(f"{LABEL_TOTAL_TIME} {sum(timings.values()):.1f}秒")
+    return " / ".join(parts)
 
 
 def format_summary(
@@ -48,6 +62,7 @@ def format_summary(
     octave_folded_count: int = 0,
     low_confidence_count: int = 0,
     octave_jump_fixed_count: int = 0,
+    timings: dict[str, float] | None = None,
 ) -> str:
     """処理結果の要約（標準エラー用）。ノートが0件でも例外にせず文字列を返す。"""
     bpm_kind = BPM_AUTO if bpm_auto else BPM_MANUAL
@@ -79,6 +94,8 @@ def format_summary(
         adjustments.append(f"孤立音のオクターブ補正: {octave_jump_fixed_count}件")
     if adjustments:
         lines.append(" / ".join(adjustments))
+    if timings:
+        lines.append(f"{LABEL_TIME}: {format_timings(timings)}")
     return "\n".join(lines)
 
 
@@ -229,6 +246,7 @@ def write_debug_files(
     offset: float,
     unplayable_count: int,
     silent_regions: Sequence[tuple[float, float]] = (),
+    timings: dict[str, float] | None = None,
 ) -> None:
     """debug_dir（検証済み）に途中経過を保存する。"""
     _prepare_debug_dir(debug_dir)
@@ -254,6 +272,8 @@ def write_debug_files(
         lines.extend(f"  {s:.2f} - {e:.2f}" for s, e in silent_regions)
     else:
         lines.append("ベースなしと判定した区間: なし")
+    if timings:
+        lines.append(f"{LABEL_TIME}: {format_timings(timings)}")
     if midi_failed:
         lines.append("（notes.mid の保存に失敗しました）")
     elif not midi_saved:
