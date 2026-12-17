@@ -24,6 +24,7 @@ from .debug_output import format_summary, read_notes_csv, save_bass_wav, write_d
 from .export import DEFAULT_GRID, GRIDS, check_time_signature_grid, note_bar_numbers, to_midi_bytes, to_text_tab
 from .fingering import assign_fingering, find_hard_passages
 from .models import DEFAULT_MAX_FRET, STANDARD_TUNING, STRING_COUNT_PRESETS, TUNING_PRESETS, parse_tuning, string_names_for
+from .octave_fix import fix_isolated_octave_jumps
 from .separate import SeparationError, separated_bass
 from .tempo import MAX_BPM, MIN_BPM, check_tempo, detect_tempo, format_tempo_warning, is_valid_bpm
 from .transcribe import (
@@ -517,6 +518,12 @@ def _run(argv: list[str] | None, stack: contextlib.ExitStack) -> int:
 
     notes, low_confidence_count = drop_low_confidence(notes, args.min_confidence)
 
+    notes, octave_jump_fixed = fix_isolated_octave_jumps(
+        notes,
+        tuning=tuning if tuning is not None else STANDARD_TUNING,
+        max_fret=args.max_fret if args.max_fret is not None else DEFAULT_MAX_FRET,
+    )
+
     if args.transpose:
         notes, transposed_out = transpose_notes(
             notes,
@@ -643,6 +650,7 @@ def _run(argv: list[str] | None, stack: contextlib.ExitStack) -> int:
                 out_of_range_count=stats.out_of_range,
                 octave_folded_count=stats.octave_folded,
                 low_confidence_count=low_confidence_count,
+                octave_jump_fixed_count=octave_jump_fixed,
             ),
             file=sys.stderr,
         )
