@@ -76,6 +76,56 @@ def test_wrong_extension_rejected(tmp_path):
         validate_audio_path(p)
 
 
+@pytest.mark.parametrize("name,magic", [("a.flac", b"fLaC"), ("a.ogg", b"OggS"), ("A.FLAC", b"fLaC")])
+def test_flac_ogg_accepted_with_magic(tmp_path, name, magic):
+    p = tmp_path / name
+    p.write_bytes(magic + b"\x00" * 32)
+    assert validate_audio_path(p) == p.resolve()
+
+
+@pytest.mark.parametrize("name", ["a.flac", "a.ogg"])
+def test_flac_ogg_wrong_magic_rejected(tmp_path, name):
+    p = tmp_path / name
+    p.write_bytes(b"RIFF....WAVEfmt " + b"\x00" * 32)
+    with pytest.raises(InputValidationError, match=name.split(".")[1].upper()):
+        validate_audio_path(p)
+
+
+def test_flac_magic_in_ogg_rejected(tmp_path):
+    p = tmp_path / "a.ogg"
+    p.write_bytes(b"fLaC" + b"\x00" * 32)
+    with pytest.raises(InputValidationError, match="OGG"):
+        validate_audio_path(p)
+
+
+def test_unsupported_extension_message_lists_formats(tmp_path):
+    p = tmp_path / "a.mp3"
+    p.write_bytes(b"ID3")
+    with pytest.raises(InputValidationError) as ei:
+        validate_audio_path(p)
+    for ext in (".wav", ".flac", ".ogg"):
+        assert ext in str(ei.value)
+
+
+def test_flac_size_limit_symlink_and_parent_ref(tmp_path):
+    p = tmp_path / "a.flac"
+    p.write_bytes(b"fLaC" + b"\x00" * 1000)
+    with pytest.raises(InputValidationError, match="サイズ"):
+        validate_audio_path(p, max_size_bytes=100)
+    link = tmp_path / "link.flac"
+    link.symlink_to(p)
+    assert validate_audio_path(link) == p.resolve()
+    other = tmp_path / "secret.txt"
+    other.write_bytes(b"fLaC")
+    bad = tmp_path / "bad.flac"
+    bad.symlink_to(other)
+    with pytest.raises(InputValidationError, match="拡張子"):
+        validate_audio_path(bad)
+    (tmp_path / "sub").mkdir()
+    with pytest.raises(InputValidationError, match=r"\.\."):
+        validate_audio_path(tmp_path / "sub" / ".." / "a.flac")
+
+
 def test_fake_wav_rejected(tmp_path):
     p = tmp_path / "fake.wav"
     p.write_bytes(b"this is not a wav file")

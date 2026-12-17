@@ -310,7 +310,7 @@ def _separate_and_transcribe(
 
 def _run(argv: list[str] | None, stack: contextlib.ExitStack) -> int:
     parser = argparse.ArgumentParser(prog="bass-tab", description="WAV からベースのTAB譜を作る")
-    parser.add_argument("input", nargs="?", help="入力のWAVファイル")
+    parser.add_argument("input", nargs="?", help="入力の音源ファイル（WAV / FLAC / OGG）")
     parser.add_argument(
         "--from-notes",
         metavar="PATH",

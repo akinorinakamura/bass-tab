@@ -1,4 +1,4 @@
-"""入力WAV・出力先パスの検証。"""
+"""入力音源（WAV / FLAC / OGG）・出力先パスの検証。"""
 from __future__ import annotations
 
 import contextlib
@@ -21,6 +21,12 @@ DEFAULT_MAX_SIZE_BYTES = 200 * 1024 * 1024
 _ACCEPTED_FORMAT_CODES = {1, 3, 0xFFFE}
 # fmt チャンクを探すために先頭から読む最大バイト数
 _HEADER_SCAN_BYTES = 64 * 1024
+
+
+# 入力に使える拡張子（ここ1か所で管理する）。WAV以外は先頭のマジックバイトも検証する
+AUDIO_EXTENSIONS = (".wav", ".flac", ".ogg")
+SUPPORTED_FORMATS_TEXT = " / ".join(AUDIO_EXTENSIONS)
+_MAGIC_BYTES = {".flac": b"fLaC", ".ogg": b"OggS"}
 
 
 class InputValidationError(ValueError):
@@ -46,6 +52,13 @@ def _has_valid_wav_header(f) -> bool:
     return False
 
 
+def _has_valid_header(f, suffix: str) -> bool:
+    """拡張子に応じて、中身のヘッダー（WAV: RIFF/WAVE+fmt、FLAC: fLaC、OGG: OggS）を確認する。"""
+    if suffix == ".wav":
+        return _has_valid_wav_header(f)
+    return f.read(4) == _MAGIC_BYTES[suffix]
+
+
 def _reject_parent_refs(path: Path, label: str) -> None:
     if ".." in path.parts:
         raise InputValidationError(f"{label}に '..' を含めることはできません: {path}")
@@ -58,16 +71,19 @@ def validate_audio_path(path: str | os.PathLike[str], max_size_bytes: int = DEFA
     """
     raw = Path(path)
     _reject_parent_refs(raw, "入力パス")
-    if raw.suffix.lower() != ".wav":
-        raise InputValidationError(f"入力ファイルの拡張子は .wav にしてください: {raw}")
+    if raw.suffix.lower() not in AUDIO_EXTENSIONS:
+        raise InputValidationError(f"入力ファイルの拡張子は {SUPPORTED_FORMATS_TEXT} のいずれかにしてください: {raw}")
     try:
         resolved = raw.resolve(strict=True)
     except (FileNotFoundError, NotADirectoryError):
         raise InputValidationError(f"入力ファイルが見つかりません: {raw}") from None
     except (OSError, RuntimeError) as e:
         raise InputValidationError(f"入力パスを解決できません: {raw} ({e})") from None
-    if resolved.suffix.lower() != ".wav":
-        raise InputValidationError(f"リンク先の拡張子が .wav ではありません: {resolved}")
+    suffix = resolved.suffix.lower()
+    if suffix not in AUDIO_EXTENSIONS:
+        raise InputValidationError(
+            f"リンク先の拡張子が {SUPPORTED_FORMATS_TEXT} のいずれでもありません: {resolved}"
+        )
     if not resolved.is_file():
         raise InputValidationError(f"通常のファイルではありません（ディレクトリ等）: {raw}")
     try:
@@ -80,11 +96,12 @@ def validate_audio_path(path: str | os.PathLike[str], max_size_bytes: int = DEFA
         )
     try:
         with open(resolved, "rb") as f:
-            ok = _has_valid_wav_header(f)
+            ok = _has_valid_header(f, suffix)
     except OSError as e:
         raise InputValidationError(f"入力ファイルを読めません: {raw} ({e})") from None
     if not ok:
-        raise InputValidationError(f"WAVファイルとして読めません（中身がWAVではありません）: {raw}")
+        label = suffix[1:].upper()
+        raise InputValidationError(f"{label}ファイルとして読めません（中身が{label}ではありません）: {raw}")
     return resolved
 
 
@@ -226,6 +243,8 @@ def trimmed_wav(
 
     元のファイルは変更しない。切り出した WAV の先頭が 0 秒になる。
     """
+    if Path(path).suffix.lower() != ".wav":
+        raise InputValidationError("区間の切り出し（--start / --end）はWAVファイルだけに対応しています")
     start_s, end_s = check_segment(wav_duration_seconds(path), start, end)
     tmp_dir = tempfile.mkdtemp(prefix="bass_tab_seg_")
     try:

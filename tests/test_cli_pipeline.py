@@ -77,6 +77,25 @@ def test_no_notes_warns_on_stderr_but_exits_0(wav, tmp_path, tmp_root, mocks, mo
     assert out.exists()
 
 
+@pytest.mark.parametrize("name,magic", [("song.flac", b"fLaC"), ("song.ogg", b"OggS")])
+def test_flac_ogg_input_gives_same_tab_as_wav(wav, tmp_path, tmp_root, mocks, name, magic):
+    src = tmp_path / name
+    src.write_bytes(magic + b"\x00" * 64)  # 重いモデルはモック。検証を通るヘッダーだけ持つ合成ファイル
+    out_wav = tmp_path / "wav.txt"
+    out_other = tmp_path / "other.txt"
+    assert cli.main([str(wav), "-o", str(out_wav)]) == 0
+    assert cli.main([str(src), "-o", str(out_other)]) == 0
+    assert out_other.read_text(encoding="utf-8") == out_wav.read_text(encoding="utf-8")
+    assert list(tmp_root.iterdir()) == []
+
+
+def test_flac_with_segment_is_rejected(tmp_path, tmp_root, mocks, capsys):
+    src = tmp_path / "song.flac"
+    src.write_bytes(b"fLaC" + b"\x00" * 64)
+    assert cli.main([str(src), "-o", str(tmp_path / "o.txt"), "--start", "0"]) == cli.EXIT_INVALID_INPUT
+    assert "WAV" in capsys.readouterr().err
+
+
 def test_notes_present_no_empty_warning(wav, tmp_root, mocks, capsys):
     assert cli.main([str(wav)]) == 0
     assert "ノートが1つも" not in capsys.readouterr().err
