@@ -44,6 +44,14 @@ def test_all_cli_options_are_documented():
     assert not missing, f"README に書かれていないオプション: {missing}"
 
 
+def test_supported_input_formats_are_documented():
+    from bass_tab.audio_input import AUDIO_EXTENSIONS
+
+    assert AUDIO_EXTENSIONS == (".wav", ".flac", ".ogg")
+    missing = [e for e in AUDIO_EXTENSIONS if e not in README]
+    assert not missing, f"README に書かれていない対応形式: {missing}"
+
+
 def test_exit_codes_are_documented():
     codes = [
         cli.EXIT_UNEXPECTED,
