@@ -474,6 +474,8 @@ def _run(argv: list[str] | None, stack: contextlib.ExitStack) -> int:
         tuning_kwargs["max_fret"] = args.max_fret  # transcribe と assign_fingering の両方に渡す
     # 音域フィルタで捨てられる前に補正する必要があるため、transcribe に渡す
     fold_kwargs = {"fold_octave": True} if args.fold_octave else {}
+    if args.transpose:
+        fold_kwargs["transpose"] = args.transpose  # 移調後に弾ける音を、検出側の音域フィルタで落とさない
     progress = _make_progress(args.quiet)
     fold_kwargs["notify"] = _make_notify(args.quiet)
     stats = TranscribeStats()
