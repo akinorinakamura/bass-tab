@@ -449,6 +449,53 @@ def test_to_midi_bytes_same_pitch_overlap_keeps_second_note_length():
     assert got == [(0, t // 2, 33), (t // 2, t, 33)]
 
 
+def test_to_midi_bytes_notes_before_offset_keep_spacing_and_shift_by_bars():
+    from bass_tab.export import to_midi_bytes
+    from bass_tab.models import Note
+
+    # 120BPM: 1秒 = 2拍。offset=1.0 より前に 0.0 / 0.5 秒の音がある
+    notes = [Note(0.0, 0.25, 33), Note(0.5, 0.25, 40), Note(1.0, 0.5, 28)]
+    div, _, got = _read_smf(to_midi_bytes(notes, 120.0, offset=1.0))
+    bar = div * 4  # 4/4 の1小節
+    # 全体が1小節ぶん後ろにずれ、相対間隔は保たれる（tick 0 に潰れない）
+    assert got == [
+        (bar - 2 * div, bar - 2 * div + div // 2, 33),
+        (bar - div, bar - div + div // 2, 40),
+        (bar, bar + div, 28),
+    ]
+    # 3/4 ではずらし量が3拍
+    div, _, got3 = _read_smf(to_midi_bytes(notes, 120.0, offset=1.0, beats_per_bar=3, beat_unit=4))
+    assert got3[-1][0] == div * 3
+
+
+def test_to_midi_bytes_bar_start_matches_text_tab():
+    from bass_tab.export import note_bar_numbers, to_midi_bytes
+    from bass_tab.models import Note
+
+    notes = [Note(0.0, 0.25, 33), Note(0.5, 0.25, 40), Note(1.0, 0.5, 28), Note(3.0, 0.5, 33)]
+    div, _, got = _read_smf(to_midi_bytes(notes, 120.0, offset=1.0))
+    bars = note_bar_numbers([n.start for n in notes], 120.0, offset=1.0)
+    # 開始時刻が全て異なるので、got（ソート済み）はノート順と一対一に対応する
+    assert [m for _, _, m in got] == [n.midi for n in notes]
+    for (start, _, _), bar_no in zip(got, bars):
+        assert start // (div * 4) + 1 == bar_no
+    assert min(s for s, _, _ in got) >= 0
+
+
+def test_to_midi_bytes_slightly_early_note_does_not_shift():
+    from bass_tab.export import note_bar_numbers, to_midi_bytes
+    from bass_tab.models import Note
+
+    # 120BPM: 16分音符=0.125秒。最初のビート(1.0秒)の40ms前 → TABでは step 0 に丸められる
+    notes = [Note(0.96, 0.25, 33), Note(1.5, 0.5, 40)]
+    div, _, got = _read_smf(to_midi_bytes(notes, 120.0, offset=1.0))
+    assert got[0][0] == 0  # ずらさず tick 0 に切り詰め
+    assert got[1][0] == div
+    bars = note_bar_numbers([n.start for n in notes], 120.0, offset=1.0)
+    assert bars == [1, 1]
+    assert [s // (div * 4) + 1 for s, _, _ in got] == bars
+
+
 def test_to_midi_bytes_rejects_empty():
     import pytest
 

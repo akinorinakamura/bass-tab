@@ -325,14 +325,18 @@ def _vlq(value: int) -> bytes:
     return bytes(reversed(out))
 
 
-def to_midi_bytes(notes: list[Note], bpm: float, offset: float = 0.0) -> bytes:
+def to_midi_bytes(
+    notes: list[Note], bpm: float, offset: float = 0.0, beats_per_bar: int = 4, beat_unit: int = 4
+) -> bytes:
     """ノート列を標準MIDI（SMF format 0、1トラック）のバイト列にする（純粋関数、依存なし）。
 
     テンポは ``bpm`` の一定値。時刻（秒）は ``bpm`` で tick に直す（分解能 480 tick/4分音符）。
     ``offset`` は最初のビートの時刻（秒）。to_text_tab と同じく、この時刻が tick 0（小節頭）になる。
+    最初のビートより前の音があるときは、全体を小節（``beats_per_bar``/``beat_unit``）の整数倍だけ後ろにずらす。
     同じ高さのノートが重なるときは、先のノートの終了を次の開始までに切り詰める。
     ノートが0件なら ValueError。
     """
+    _validate(bpm, beats_per_bar, beat_unit, 1, DEFAULT_GRID)
     if not (math.isfinite(bpm) and bpm > 0):
         raise ValueError("bpm は正の数にしてください")
     if not math.isfinite(offset):
@@ -340,12 +344,20 @@ def to_midi_bytes(notes: list[Note], bpm: float, offset: float = 0.0) -> bytes:
     if not notes:
         raise ValueError("MIDIに書き出すノートがありません")
     tick_per_sec = bpm / 60.0 * MIDI_TICKS_PER_QUARTER
-    spans: list[list[int]] = []  # [on, off, ノート番号]
     for n in notes:
         if not 0 <= n.midi <= 127:
             raise ValueError(f"MIDIノート番号が範囲外です: {n.midi}")
-        on = max(0, round((n.start - offset) * tick_per_sec))
-        off = max(on + 1, round((n.start - offset + max(n.duration, 0.0)) * tick_per_sec))
+    # ずらすかどうかはTABと同じ（16分音符に量子化した列が負か）で決め、小節の整数倍だけ全体を後ろにずらす
+    steps_per_bar = beats_per_bar * DEFAULT_GRID // beat_unit
+    shift_steps = _negative_shift(
+        [quantize_note(n.start, 0.0, bpm, offset, None, DEFAULT_GRID)[0] for n in notes], steps_per_bar
+    )
+    shift = shift_steps * MIDI_TICKS_PER_QUARTER * 4 // DEFAULT_GRID
+    spans: list[list[int]] = []  # [on, off, ノート番号]
+    for n in notes:
+        raw_on = round((n.start - offset) * tick_per_sec) + shift
+        on = max(0, raw_on)  # ずらし不要と判定された僅かな前倒しは tick 0 に切り詰める
+        off = max(on + 1, round((n.start - offset + max(n.duration, 0.0)) * tick_per_sec) + shift)
         spans.append([on, off, n.midi])
     # 同じ高さの重なりは、先のノートの終了を次の開始までに切り詰める（後のノートが途中で切れないように）
     by_midi: dict[int, list[list[int]]] = {}
