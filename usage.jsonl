@@ -425,3 +425,4 @@
 {"kind": "merge", "pr": 183, "title": "[agent] #168 [提案] 処理時間の内訳を要約に表示", "run": "https://github.com/akinorinakamura/bass-tab/actions/runs/49948659229", "ts": "2026-12-17T01:16:19Z"}
 {"kind": "usage", "role": "developer", "cost": 0.2751218, "tokens": 46133, "turns": 29, "ok": true, "limit_hit": false, "subtype": "success", "ref": "issue#169", "run": "https://github.com/akinorinakamura/bass-tab/actions/runs/49948659229", "ts": "2026-12-17T01:17:27Z"}
 {"kind": "usage", "role": "reviewer", "cost": 0.1195495, "tokens": 23952, "turns": 4, "ok": true, "limit_hit": false, "subtype": "success", "ref": "issue#169", "run": "https://github.com/akinorinakamura/bass-tab/actions/runs/49948659229", "ts": "2026-12-17T01:17:54Z"}
+{"kind": "merge", "pr": 184, "title": "[agent] #169 [提案] FLAC・OGG形式の音源も入力できる", "run": "https://github.com/akinorinakamura/bass-tab/actions/runs/49948659229", "ts": "2026-12-17T01:18:08Z"}
