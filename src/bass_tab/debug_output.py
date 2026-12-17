@@ -47,6 +47,7 @@ def format_summary(
     out_of_range_count: int = 0,
     octave_folded_count: int = 0,
     low_confidence_count: int = 0,
+    octave_jump_fixed_count: int = 0,
 ) -> str:
     """処理結果の要約（標準エラー用）。ノートが0件でも例外にせず文字列を返す。"""
     bpm_kind = BPM_AUTO if bpm_auto else BPM_MANUAL
@@ -74,6 +75,8 @@ def format_summary(
         adjustments.append(f"オクターブ補正: {octave_folded_count}件")
     if low_confidence_count:
         adjustments.append(f"低信頼で除外: {low_confidence_count}件")
+    if octave_jump_fixed_count:
+        adjustments.append(f"孤立音のオクターブ補正: {octave_jump_fixed_count}件")
     if adjustments:
         lines.append(" / ".join(adjustments))
     return "\n".join(lines)
