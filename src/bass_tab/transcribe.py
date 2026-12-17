@@ -232,6 +232,7 @@ def transcribe(
     fold_octave: bool = False,
     notify: Notify | None = None,
     stats: TranscribeStats | None = None,
+    transpose: int = 0,
 ) -> list[Note]:
     """ベースのWAVから Note 列を取り出す。モデルは呼び出し時に初めて import する。
 
@@ -242,9 +243,13 @@ def transcribe(
     ``notify(message, warning=False)`` は情報・警告メッセージを受け取る関数で、
     省略時は何も出力しない（表示するかどうかは呼び出し側が決める）。
     ``stats`` を渡すと、音域外で除外した数とオクターブ補正した数を加算する。
+    ``transpose`` は、検出後に呼び出し側が移調する半音数。移調前の音が移調後に弾ける音域へ入るよう、
+    検出・補正・音域フィルタの音域を ``-transpose`` だけずらす。戻り値は移調前の音程のまま。
     """
     if engine not in ENGINES:
         raise ValueError(f"engine は {', '.join(ENGINES)} のどれかにしてください: {engine}")
+    tuning = tuple(t - transpose for t in tuning)
+    freq_scale = 2.0 ** (-transpose / 12)
     src = validate_audio_path(bass_wav, max_size_bytes=max_size_bytes)
     if engine == "pyin":
         from .pyin_pitch import transcribe_pyin
@@ -266,8 +271,8 @@ def transcribe(
             str(src),
             onset_threshold=BASS_ONSET_THRESHOLD,
             frame_threshold=BASS_FRAME_THRESHOLD,
-            minimum_frequency=BASS_MIN_FREQUENCY,
-            maximum_frequency=BASS_MAX_FREQUENCY,
+            minimum_frequency=BASS_MIN_FREQUENCY * freq_scale,
+            maximum_frequency=BASS_MAX_FREQUENCY * freq_scale,
         )
     except Exception as e:
         raise TranscriptionError(f"Basic Pitch が失敗しました: {e}") from e

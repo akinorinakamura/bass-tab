@@ -79,6 +79,50 @@ def test_transcribe_sorted_notes(tmp_path, monkeypatch):
     assert [n.start for n in notes] == sorted(n.start for n in notes)
 
 
+def test_transcribe_transpose_keeps_notes_that_fit_after_shift(tmp_path, monkeypatch):
+    from bass_tab.transcribe import TranscribeStats, transpose_notes
+
+    events = [
+        (0.0, 0.5, 24, 0.9, None),  # 元は音域外（E1=28未満）。+5 すると 29 で弾ける
+        (1.0, 1.5, 40, 0.9, None),
+        (2.0, 2.5, 65, 0.9, None),  # 元は音域内だが +5 すると 70 で範囲外
+    ]
+    _fake_basic_pitch(monkeypatch, events)
+    wav = _make_wav(tmp_path / "bass.wav")
+    stats = TranscribeStats()
+    notes = _bp_transcribe(wav, transpose=5, stats=stats)
+    assert [n.midi for n in notes] == [24, 40]  # 戻り値は移調前の音程
+    assert stats.out_of_range == 1
+    moved, out = transpose_notes(notes, 5)
+    assert [n.midi for n in moved] == [29, 45] and out == 0
+    # 検出器の周波数範囲も 5 半音ぶん下へずれる
+    kwargs = sys.modules["basic_pitch.inference"].calls[-1]
+    assert kwargs["minimum_frequency"] == pytest.approx(BASS_MIN_FREQUENCY * 2 ** (-5 / 12))
+    assert kwargs["maximum_frequency"] == pytest.approx(BASS_MAX_FREQUENCY * 2 ** (-5 / 12))
+
+
+def test_transcribe_transpose_zero_unchanged(tmp_path, monkeypatch):
+    events = [(0.0, 0.5, 24, 0.9, None), (1.0, 1.5, 40, 0.9, None)]
+    _fake_basic_pitch(monkeypatch, events)
+    notes = _bp_transcribe(_make_wav(tmp_path / "bass.wav"), transpose=0)
+    assert [n.midi for n in notes] == [40]
+    kwargs = sys.modules["basic_pitch.inference"].calls[-1]
+    assert kwargs["minimum_frequency"] == BASS_MIN_FREQUENCY
+    assert kwargs["maximum_frequency"] == BASS_MAX_FREQUENCY
+
+
+def test_transcribe_transpose_with_fold_octave(tmp_path, monkeypatch):
+    from bass_tab.transcribe import transpose_notes
+
+    events = [(0.0, 0.5, 20, 0.9, None), (1.0, 1.5, 24, 0.9, None)]
+    _fake_basic_pitch(monkeypatch, events)
+    notes = _bp_transcribe(_make_wav(tmp_path / "bass.wav"), transpose=5, fold_octave=True)
+    # 24 は移調後に収まるのでそのまま。20 は ずらした音域(23〜)へ折り返す
+    assert sorted(n.midi for n in notes) == [24, 32]
+    moved, out = transpose_notes(notes, 5, fold_octave=True)
+    assert out == 0 and all(28 <= n.midi <= 67 for n in moved)
+
+
 def test_transcribe_not_installed(tmp_path, monkeypatch):
     monkeypatch.setitem(sys.modules, "basic_pitch.inference", None)
     with pytest.raises(BasicPitchNotInstalledError, match="pip install"):
