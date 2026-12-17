@@ -1,6 +1,8 @@
 """コマンドラインの入口。検証 → 分離 → 音程検出 → 割り当て → TAB出力 をつなぐ。"""
 import argparse
 import contextlib
+from dataclasses import dataclass, field
+from pathlib import Path
 import math
 import os
 import re
@@ -243,19 +245,19 @@ def main(argv: list[str] | None = None) -> int:
 
 
 def _separate_and_transcribe(
-    work_input, args, tuning_kwargs, fold_kwargs, debug_dir, max_size, progress, raw_notes, silent_regions, timings
+    work_input, config, tuning_kwargs, fold_kwargs, debug_dir, max_size, progress, raw_notes, silent_regions, timings
 ):
     """分離 → 音程検出 → 無音除去。成功時は (ノート列, 0)、失敗時は (None, 終了コード)。"""
     try:
         # 一時ファイルは with を抜ける時（成功・失敗とも）に削除される
-        if args.no_separate:
+        if config.no_separate:
             bass_source = contextlib.nullcontext(work_input)  # 入力をそのままベース単体として扱う
         else:
             progress(PROGRESS_SEPARATE_START)
             separate_started = _clock()
             bass_source = separated_bass(work_input, max_size_bytes=max_size)
         with bass_source as bass_wav:
-            if not args.no_separate:
+            if not config.no_separate:
                 timings[STAGE_SEPARATE] = _clock() - separate_started
                 progress(PROGRESS_SEPARATE_DONE)
             try:
@@ -264,7 +266,7 @@ def _separate_and_transcribe(
                 # 分離ステムは自前の出力（入力より大きくなりうる）なのでサイズ上限は掛けない
                 if debug_dir is None:
                     notes = transcribe(
-                        bass_wav, max_size_bytes=sys.maxsize, engine=args.engine, **tuning_kwargs, **fold_kwargs
+                        bass_wav, max_size_bytes=sys.maxsize, engine=config.engine, **tuning_kwargs, **fold_kwargs
                     )
                 else:
                     try:
@@ -276,7 +278,7 @@ def _separate_and_transcribe(
                         bass_wav,
                         max_size_bytes=sys.maxsize,
                         raw_out=raw_notes,
-                        engine=args.engine,
+                        engine=config.engine,
                         **tuning_kwargs,
                         **fold_kwargs,
                     )
@@ -308,7 +310,58 @@ def _separate_and_transcribe(
     return notes, 0
 
 
-def _run(argv: list[str] | None, stack: contextlib.ExitStack) -> int:
+class _Exit(Exception):
+    """処理を打ち切って終了コードを返す。メッセージは投げる前に標準エラー出力へ出しておく。"""
+
+    def __init__(self, code: int):
+        super().__init__(code)
+        self.code = code
+
+
+def _fail(message: str, code: int = EXIT_INVALID_INPUT) -> _Exit:
+    """「エラー: ...」を標準エラー出力に出し、打ち切り用の例外を返す（raise _fail(...) の形で使う）。"""
+    print(f"エラー: {message}", file=sys.stderr)
+    return _Exit(code)
+
+
+@dataclass(frozen=True)
+class PipelineConfig:
+    """分離から TAB 生成までの設定。argparse に依存しないので、CLI 以外（API 等）からも使える。"""
+
+    beats_per_bar: int = 4
+    beat_unit: int = 4
+    grid: int = DEFAULT_GRID
+    width: int = DEFAULT_WIDTH
+    bpm: float | None = None  # None = 自動検出
+    engine: str = DEFAULT_ENGINE
+    min_confidence: float = 0.0
+    tuning: tuple | None = None  # None = 標準4弦
+    max_fret: int | None = None
+    transpose: int = 0
+    fold_octave: bool = False
+    no_separate: bool = False
+    max_size: int = DEFAULT_MAX_SIZE_BYTES
+    midi_output: bool = False  # True のとき、TAB の代わりに MIDI バイト列を作る
+    quiet: bool = False
+
+
+@dataclass
+class PipelineResult:
+    output: "str | bytes"  # TAB テキスト（midi_output のときは MIDI バイト列）
+    notes: list
+    fingering: object
+    bpm: float
+    offset: float
+    beats: list
+    stats: TranscribeStats
+    low_confidence_count: int
+    octave_jump_fixed: int
+    raw_notes: list = field(default_factory=list)
+    silent_regions: list = field(default_factory=list)
+    timings: dict = field(default_factory=dict)
+
+
+def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(prog="bass-tab", description="WAV からベースのTAB譜を作る")
     parser.add_argument("input", nargs="?", help="入力の音源ファイル（WAV / FLAC / OGG）")
     parser.add_argument(
@@ -421,74 +474,95 @@ def _run(argv: list[str] | None, stack: contextlib.ExitStack) -> int:
     )
     parser.add_argument("--quiet", "-q", action="store_true", help="進捗表示を出さない")
     parser.add_argument("--version", action="version", version=__version__)
-    args = parser.parse_args(argv)
-    if not args.input and not args.from_notes:
-        parser.print_help()
-        return 0
-    if args.from_notes:
-        conflict = None
-        if args.input:
-            conflict = "input と --from-notes は同時に指定できません"
-        elif args.bpm is None:
-            conflict = "--from-notes のときは --bpm が必須です"
-        elif args.debug_dir:
-            conflict = "--from-notes と --debug-dir は同時に指定できません"
-        elif args.start is not None or args.end is not None:
-            conflict = "--from-notes と --start / --end は同時に指定できません"
-        elif args.no_separate:
-            conflict = "--from-notes と --no-separate は同時に指定できません"
-        if conflict:
-            print(f"エラー: {conflict}", file=sys.stderr)
-            return EXIT_INVALID_INPUT
-    try:
-        beats_per_bar, beat_unit = parse_time_signature(args.time_signature)
-    except ValueError as e:
-        print(f"エラー: --time-signature が不正です: {e}", file=sys.stderr)
-        return EXIT_INVALID_INPUT
-    if args.grid not in GRIDS:
-        print(f"エラー: --grid は {', '.join(map(str, GRIDS))} のどれかで指定してください", file=sys.stderr)
-        return EXIT_INVALID_INPUT
-    try:
-        check_time_signature_grid(beats_per_bar, beat_unit, args.grid)
-    except ValueError as e:
-        print(f"エラー: {e}", file=sys.stderr)
-        return EXIT_INVALID_INPUT
-    tuning = None  # None = 標準4弦（従来どおり）
+    return parser
+
+
+def _check_from_notes_conflicts(args) -> None:
+    if not args.from_notes:
+        return
+    conflict = None
+    if args.input:
+        conflict = "input と --from-notes は同時に指定できません"
+    elif args.bpm is None:
+        conflict = "--from-notes のときは --bpm が必須です"
+    elif args.debug_dir:
+        conflict = "--from-notes と --debug-dir は同時に指定できません"
+    elif args.start is not None or args.end is not None:
+        conflict = "--from-notes と --start / --end は同時に指定できません"
+    elif args.no_separate:
+        conflict = "--from-notes と --no-separate は同時に指定できません"
+    if conflict:
+        raise _fail(conflict)
+
+
+def _resolve_tuning(args) -> tuple | None:
+    """--strings / --tuning から開放弦の並びを決める。None は標準4弦。"""
     if args.strings is not None and args.tuning is not None:
-        print("エラー: --strings と --tuning は同時に指定できません", file=sys.stderr)
-        return EXIT_INVALID_INPUT
+        raise _fail("--strings と --tuning は同時に指定できません")
     if args.strings is not None:
         if args.strings not in STRING_COUNT_PRESETS:
             choices = ", ".join(map(str, STRING_COUNT_PRESETS))
-            print(f"エラー: --strings は {choices} のどれかで指定してください", file=sys.stderr)
-            return EXIT_INVALID_INPUT
-        tuning = STRING_COUNT_PRESETS[args.strings]
-    elif args.tuning is not None:
+            raise _fail(f"--strings は {choices} のどれかで指定してください")
+        return STRING_COUNT_PRESETS[args.strings]
+    if args.tuning is not None:
         try:
-            tuning = parse_tuning(args.tuning)
+            return parse_tuning(args.tuning)
         except ValueError as e:
-            print(f"エラー: --tuning が不正です: {e}", file=sys.stderr)
-            return EXIT_INVALID_INPUT
-    tuning_kwargs = {} if tuning is None else {"tuning": tuning}
-    if args.max_fret is not None:
-        tuning_kwargs["max_fret"] = args.max_fret  # transcribe と assign_fingering の両方に渡す
-    # 音域フィルタで捨てられる前に補正する必要があるため、transcribe に渡す
-    fold_kwargs = {"fold_octave": True} if args.fold_octave else {}
-    if args.transpose:
-        fold_kwargs["transpose"] = args.transpose  # 移調後に弾ける音を、検出側の音域フィルタで落とさない
-    progress = _make_progress(args.quiet)
-    fold_kwargs["notify"] = _make_notify(args.quiet)
-    stats = TranscribeStats()
-    fold_kwargs["stats"] = stats
-    max_size = int(args.max_size_mb * 1024 * 1024)
-    progress(PROGRESS_VALIDATE_START)
+            raise _fail(f"--tuning が不正です: {e}") from None
+    return None
+
+
+def _build_config(args) -> PipelineConfig:
+    """引数の組み合わせを検証し、パイプライン設定にまとめる。不正なら _Exit。"""
+    _check_from_notes_conflicts(args)
+    try:
+        beats_per_bar, beat_unit = parse_time_signature(args.time_signature)
+    except ValueError as e:
+        raise _fail(f"--time-signature が不正です: {e}") from None
+    if args.grid not in GRIDS:
+        raise _fail(f"--grid は {', '.join(map(str, GRIDS))} のどれかで指定してください")
+    try:
+        check_time_signature_grid(beats_per_bar, beat_unit, args.grid)
+    except ValueError as e:
+        raise _fail(str(e)) from None
+    tuning = _resolve_tuning(args)
+    return PipelineConfig(
+        beats_per_bar=beats_per_bar,
+        beat_unit=beat_unit,
+        grid=args.grid,
+        width=args.width,
+        bpm=args.bpm,
+        engine=args.engine,
+        min_confidence=args.min_confidence,
+        tuning=tuning,
+        max_fret=args.max_fret,
+        transpose=args.transpose,
+        fold_octave=args.fold_octave,
+        no_separate=args.no_separate,
+        max_size=int(args.max_size_mb * 1024 * 1024),
+        midi_output=bool(args.output) and Path(args.output).suffix.lower() in (".mid", ".midi"),
+        quiet=args.quiet,
+    )
+
+
+@dataclass
+class _Inputs:
+    input_path: Path
+    output_path: Path | None
+    debug_dir: Path | None
+    notes_from_csv: list | None
+    work_input: str
+
+
+def _validate_inputs(args, config: PipelineConfig, stack: contextlib.ExitStack) -> _Inputs:
+    """入力・出力・デバッグ先・BPM・区間指定を検証する。不正なら _Exit。"""
     output_path = None
     debug_dir = None
     try:
         if args.from_notes:
-            input_path = validate_notes_path(args.from_notes, max_size_bytes=max_size)
+            input_path = validate_notes_path(args.from_notes, max_size_bytes=config.max_size)
         else:
-            input_path = validate_audio_path(args.input, max_size_bytes=max_size)
+            input_path = validate_audio_path(args.input, max_size_bytes=config.max_size)
         if args.output:
             output_path = validate_output_path(args.output, input_path=input_path, force=args.force)
         if args.debug_dir:
@@ -499,26 +573,43 @@ def _run(argv: list[str] | None, stack: contextlib.ExitStack) -> int:
                     f"出力先がデバッグ用ファイルと同じパスです: {output_path}（別のファイル名にしてください）"
                 )
     except InputValidationError as e:
-        print(f"エラー: {e}", file=sys.stderr)
-        return EXIT_INVALID_INPUT
+        raise _fail(str(e)) from None
     if args.bpm is not None and not is_valid_bpm(args.bpm):
-        print(f"エラー: --bpm は {MIN_BPM:g}〜{MAX_BPM:g} の範囲で指定してください", file=sys.stderr)
-        return EXIT_INVALID_INPUT
+        raise _fail(f"--bpm は {MIN_BPM:g}〜{MAX_BPM:g} の範囲で指定してください")
     notes_from_csv = None
     if args.from_notes:
         try:
             notes_from_csv = read_notes_csv(input_path)
         except InputValidationError as e:
-            print(f"エラー: {e}", file=sys.stderr)
-            return EXIT_INVALID_INPUT
+            raise _fail(str(e)) from None
     work_input = str(input_path)  # 検証済みの解決パス。区間指定があるときは、切り出した一時WAVに差し替える
     if notes_from_csv is None and (args.start is not None or args.end is not None):
         try:
             work_input = str(stack.enter_context(trimmed_wav(input_path, args.start, args.end)))
         except InputValidationError as e:
-            print(f"エラー: --start / --end が不正です: {e}", file=sys.stderr)
-            return EXIT_INVALID_INPUT
-    progress(PROGRESS_VALIDATE_DONE)
+            raise _fail(f"--start / --end が不正です: {e}") from None
+    return _Inputs(input_path, output_path, debug_dir, notes_from_csv, work_input)
+
+
+def run_pipeline(
+    work_input: str, notes_from_csv: list | None, config: PipelineConfig, debug_dir: Path | None = None
+) -> PipelineResult:
+    """分離 → 音程検出 → 補正 → BPM検出 → 運指 → TAB（またはMIDI）生成。argparse に依存しない。
+
+    失敗時は、メッセージを標準エラー出力に出したうえで _Exit（終了コード付き）を投げる。
+    """
+    tuning = config.tuning
+    tuning_kwargs = {} if tuning is None else {"tuning": tuning}
+    if config.max_fret is not None:
+        tuning_kwargs["max_fret"] = config.max_fret  # transcribe と assign_fingering の両方に渡す
+    # 音域フィルタで捨てられる前に補正する必要があるため、transcribe に渡す
+    fold_kwargs = {"fold_octave": True} if config.fold_octave else {}
+    if config.transpose:
+        fold_kwargs["transpose"] = config.transpose  # 移調後に弾ける音を、検出側の音域フィルタで落とさない
+    progress = _make_progress(config.quiet)
+    fold_kwargs["notify"] = _make_notify(config.quiet)
+    stats = TranscribeStats()
+    fold_kwargs["stats"] = stats
 
     raw_notes: list = []
     silent_regions: list = []
@@ -527,26 +618,29 @@ def _run(argv: list[str] | None, stack: contextlib.ExitStack) -> int:
         notes = notes_from_csv  # 分離・音程検出は行わない
     else:
         notes, code = _separate_and_transcribe(
-            work_input, args, tuning_kwargs, fold_kwargs, debug_dir, max_size, progress, raw_notes, silent_regions, timings
+            work_input,
+            config,
+            tuning_kwargs,
+            fold_kwargs,
+            debug_dir,
+            config.max_size,
+            progress,
+            raw_notes,
+            silent_regions,
+            timings,
         )
         if notes is None:
-            return code
+            raise _Exit(code)
 
-    notes, low_confidence_count = drop_low_confidence(notes, args.min_confidence)
+    notes, low_confidence_count = drop_low_confidence(notes, config.min_confidence)
 
-    notes, octave_jump_fixed = fix_isolated_octave_jumps(
-        notes,
-        tuning=tuning if tuning is not None else STANDARD_TUNING,
-        max_fret=args.max_fret if args.max_fret is not None else DEFAULT_MAX_FRET,
-    )
+    effective_tuning = tuning if tuning is not None else STANDARD_TUNING
+    effective_max_fret = config.max_fret if config.max_fret is not None else DEFAULT_MAX_FRET
+    notes, octave_jump_fixed = fix_isolated_octave_jumps(notes, tuning=effective_tuning, max_fret=effective_max_fret)
 
-    if args.transpose:
+    if config.transpose:
         notes, transposed_out = transpose_notes(
-            notes,
-            args.transpose,
-            tuning if tuning is not None else STANDARD_TUNING,
-            args.max_fret if args.max_fret is not None else DEFAULT_MAX_FRET,
-            args.fold_octave,
+            notes, config.transpose, effective_tuning, effective_max_fret, config.fold_octave
         )
         stats.out_of_range += transposed_out
         if transposed_out:
@@ -557,17 +651,17 @@ def _run(argv: list[str] | None, stack: contextlib.ExitStack) -> int:
         print(WARNING_NO_NOTES, file=sys.stderr)
 
     try:
-        bpm = args.bpm
+        bpm = config.bpm
         offset = 0.0
         beats: list[float] = []
         if bpm is None:
             progress(PROGRESS_TEMPO_START)
             tempo_started = _clock()
-            tempo = detect_tempo(work_input, max_size_bytes=max_size)
+            tempo = detect_tempo(work_input, max_size_bytes=config.max_size)
             bpm, offset, beats = tempo.bpm, tempo.offset, list(tempo.beats)
             if tempo.warning:
                 print(f"警告: {tempo.warning}", file=sys.stderr)
-            if not args.quiet:
+            if not config.quiet:
                 tempo_message = format_tempo_warning(check_tempo(bpm, beats))
                 if tempo_message:
                     print(tempo_message, file=sys.stderr)
@@ -580,28 +674,27 @@ def _run(argv: list[str] | None, stack: contextlib.ExitStack) -> int:
             export_kwargs["string_names"] = string_names_for(tuning)
             export_kwargs["tuning"] = tuning
         result = assign_fingering(notes, **tuning_kwargs)
-        tab = to_text_tab(
+        output = to_text_tab(
             result.assignments,
             result.unplayable,
             bpm=bpm,
             offset=offset,
             beat_times=beats,
-            beats_per_bar=beats_per_bar,
-            beat_unit=beat_unit,
-            bpm_auto=args.bpm is None,
-            grid=args.grid,
-            transpose=args.transpose,
-            max_width=args.width,
+            beats_per_bar=config.beats_per_bar,
+            beat_unit=config.beat_unit,
+            bpm_auto=config.bpm is None,
+            grid=config.grid,
+            transpose=config.transpose,
+            max_width=config.width,
             **export_kwargs,
         )
-        if output_path is not None and output_path.suffix.lower() in (".mid", ".midi"):
+        if config.midi_output:
             # ノート0件は ValueError → 下で作成失敗として扱う
-            tab = to_midi_bytes(notes, bpm, offset, beats_per_bar, beat_unit)
+            output = to_midi_bytes(notes, bpm, offset, config.beats_per_bar, config.beat_unit)
         timings[STAGE_FINGERING] = _clock() - fingering_started
         progress(PROGRESS_FINGERING_DONE)
     except Exception as e:
-        print(f"エラー: TAB譜の作成に失敗しました: {e}", file=sys.stderr)
-        return EXIT_UNEXPECTED
+        raise _fail(f"TAB譜の作成に失敗しました: {e}", EXIT_UNEXPECTED) from None
 
     if debug_dir is not None:
         try:
@@ -616,67 +709,108 @@ def _run(argv: list[str] | None, stack: contextlib.ExitStack) -> int:
                 timings=timings,
             )
         except OSError as e:
-            print(f"エラー: デバッグ用ファイルを書き込めません: {e}", file=sys.stderr)
-            return EXIT_OUTPUT_FAILED
+            raise _fail(f"デバッグ用ファイルを書き込めません: {e}", EXIT_OUTPUT_FAILED) from None
 
-    progress(PROGRESS_OUTPUT_START)
-    if output_path is not None:
+    return PipelineResult(
+        output=output,
+        notes=notes,
+        fingering=result,
+        bpm=bpm,
+        offset=offset,
+        beats=beats,
+        stats=stats,
+        low_confidence_count=low_confidence_count,
+        octave_jump_fixed=octave_jump_fixed,
+        raw_notes=raw_notes,
+        silent_regions=silent_regions,
+        timings=timings,
+    )
+
+
+def _write_output(output, inputs: _Inputs, args) -> None:
+    """TAB（またはMIDI）をファイルか標準出力に書く。失敗時は _Exit。"""
+    if inputs.output_path is not None:
         try:
-            write_output_atomic(output_path, tab, input_path=input_path, force=args.force)
+            write_output_atomic(inputs.output_path, output, input_path=inputs.input_path, force=args.force)
         except InputValidationError as e:
-            print(f"エラー: {e}", file=sys.stderr)
-            return EXIT_INVALID_INPUT
+            raise _fail(str(e)) from None
         except OSError as e:
-            print(f"エラー: 出力ファイルを書き込めません: {e}", file=sys.stderr)
-            return EXIT_OUTPUT_FAILED
-    else:
-        try:
-            print(tab)
-            sys.stdout.flush()
-        except BrokenPipeError:
-            # パイプが先に閉じられた（| head など）。終了時の再フラッシュで例外が出ないよう標準出力を捨て先に差し替える
-            with contextlib.suppress(OSError, ValueError):
-                sys.stdout = open(os.devnull, "w")
-            return EXIT_OUTPUT_FAILED
-        except UnicodeEncodeError as e:
-            print(f"エラー: 標準出力の文字コードでTABを出力できません: {e}（--output でファイルに保存してください）", file=sys.stderr)
-            return EXIT_OUTPUT_FAILED
-        except OSError as e:
-            print(f"エラー: 標準出力に書き込めません: {e}", file=sys.stderr)
-            return EXIT_OUTPUT_FAILED
-    progress(PROGRESS_OUTPUT_DONE)
+            raise _fail(f"出力ファイルを書き込めません: {e}", EXIT_OUTPUT_FAILED) from None
+        return
+    try:
+        print(output)
+        sys.stdout.flush()
+    except BrokenPipeError:
+        # パイプが先に閉じられた（| head など）。終了時の再フラッシュで例外が出ないよう標準出力を捨て先に差し替える
+        with contextlib.suppress(OSError, ValueError):
+            sys.stdout = open(os.devnull, "w")
+        raise _Exit(EXIT_OUTPUT_FAILED) from None
+    except UnicodeEncodeError as e:
+        raise _fail(
+            f"標準出力の文字コードでTABを出力できません: {e}（--output でファイルに保存してください）",
+            EXIT_OUTPUT_FAILED,
+        ) from None
+    except OSError as e:
+        raise _fail(f"標準出力に書き込めません: {e}", EXIT_OUTPUT_FAILED) from None
+
+
+def _report(res: PipelineResult, config: PipelineConfig) -> None:
+    """弾きにくい箇所の警告（quiet でも出す）と、処理の要約を標準エラー出力に出す。"""
+    assignments = res.fingering.assignments
     hard_message = format_hard_passages(
-        find_hard_passages(result.assignments),
-        bpm,
-        offset,
-        beats_per_bar,
-        beat_unit,
-        beats,
-        args.grid,
-        [a.note.start for a in result.assignments],
+        find_hard_passages(assignments),
+        res.bpm,
+        res.offset,
+        config.beats_per_bar,
+        config.beat_unit,
+        res.beats,
+        config.grid,
+        [a.note.start for a in assignments],
     )
     if hard_message:
         print(hard_message, file=sys.stderr)  # 警告なので quiet でも出す
-    if not args.quiet:
-        midis = [a.note.midi for a in result.assignments]
-        strings = [a.string for a in result.assignments]
-        print(
-            format_summary(
-                note_count=len(notes),
-                unplayable_count=len(result.unplayable),
-                bpm=bpm,
-                bpm_auto=args.bpm is None,
-                lowest_midi=min(midis, default=None),
-                highest_midi=max(midis, default=None),
-                string_range=(min(strings), max(strings)) if strings else None,
-                out_of_range_count=stats.out_of_range,
-                octave_folded_count=stats.octave_folded,
-                low_confidence_count=low_confidence_count,
-                octave_jump_fixed_count=octave_jump_fixed,
-                timings=timings,
-            ),
-            file=sys.stderr,
-        )
+    if config.quiet:
+        return
+    midis = [a.note.midi for a in assignments]
+    strings = [a.string for a in assignments]
+    print(
+        format_summary(
+            note_count=len(res.notes),
+            unplayable_count=len(res.fingering.unplayable),
+            bpm=res.bpm,
+            bpm_auto=config.bpm is None,
+            lowest_midi=min(midis, default=None),
+            highest_midi=max(midis, default=None),
+            string_range=(min(strings), max(strings)) if strings else None,
+            out_of_range_count=res.stats.out_of_range,
+            octave_folded_count=res.stats.octave_folded,
+            low_confidence_count=res.low_confidence_count,
+            octave_jump_fixed_count=res.octave_jump_fixed,
+            timings=res.timings,
+        ),
+        file=sys.stderr,
+    )
+
+
+def _run(argv: list[str] | None, stack: contextlib.ExitStack) -> int:
+    parser = build_parser()
+    args = parser.parse_args(argv)
+    if not args.input and not args.from_notes:
+        parser.print_help()
+        return 0
+    try:
+        config = _build_config(args)
+        progress = _make_progress(config.quiet)
+        progress(PROGRESS_VALIDATE_START)
+        inputs = _validate_inputs(args, config, stack)
+        progress(PROGRESS_VALIDATE_DONE)
+        res = run_pipeline(inputs.work_input, inputs.notes_from_csv, config, inputs.debug_dir)
+        progress(PROGRESS_OUTPUT_START)
+        _write_output(res.output, inputs, args)
+        progress(PROGRESS_OUTPUT_DONE)
+        _report(res, config)
+    except _Exit as e:
+        return e.code
     return 0
 
 
