@@ -35,6 +35,19 @@ def test_detects(tmp_path, monkeypatch):
     assert detect_bpm(_wav(tmp_path)) == 96.0
 
 
+@pytest.mark.parametrize("shape", ["scalar", "array1", "array0", "list1"])
+def test_detects_for_each_tempo_return_shape(tmp_path, monkeypatch, shape):
+    np = pytest.importorskip("numpy")
+    value = {
+        "scalar": 96.0,
+        "array1": np.array([96.0]),
+        "array0": np.array(96.0),
+        "list1": [96.0],
+    }[shape]
+    _fake_librosa(monkeypatch, value)
+    assert detect_bpm(_wav(tmp_path)) == 96.0
+
+
 def test_failure_falls_back(tmp_path, monkeypatch):
     _fake_librosa(monkeypatch, error=RuntimeError("x"))
     with pytest.warns(UserWarning):

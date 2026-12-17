@@ -28,6 +28,15 @@ class Tempo:
     warning: str | None = None  # BPM検出に失敗して既定値にしたときの理由。成功時は None
 
 
+def _tempo_to_float(tempo: object) -> float:
+    """beat_track の tempo（スカラー・0次元・1次元配列）を float にする。"""
+    if hasattr(tempo, "ravel"):  # numpy 配列（0次元も1次元になる）
+        tempo = tempo.ravel()[0]
+    elif isinstance(tempo, Sequence):
+        tempo = tempo[0]
+    return float(tempo)  # type: ignore[arg-type]
+
+
 def detect_tempo(
     wav_path: str | os.PathLike[str], max_size_bytes: int = DEFAULT_MAX_SIZE_BYTES
 ) -> Tempo:
@@ -43,7 +52,7 @@ def detect_tempo(
         librosa = importlib.import_module("librosa")
         y, sr = librosa.load(str(src), sr=SAMPLE_RATE, mono=True)
         tempo, beat_frames = librosa.beat.beat_track(y=y, sr=sr)
-        bpm = float(tempo[0] if hasattr(tempo, "__len__") else tempo)
+        bpm = _tempo_to_float(tempo)
     except Exception as e:
         return Tempo(
             DEFAULT_BPM, warning=f"BPMを検出できませんでした（{e}）。{DEFAULT_BPM:g} を使います"
