@@ -443,3 +443,4 @@
 {"kind": "auto_approve", "issue": 190, "run": "https://github.com/akinorinakamura/bass-tab/actions/runs/50002625226", "ts": "2026-12-17T07:40:07Z"}
 {"kind": "usage", "role": "developer", "cost": 0.2199528, "tokens": 36444, "turns": 13, "ok": true, "limit_hit": false, "subtype": "success", "ref": "issue#173", "run": "https://github.com/akinorinakamura/bass-tab/actions/runs/50590155649", "ts": "2026-12-20T06:17:47Z"}
 {"kind": "usage", "role": "reviewer", "cost": 0.0703428, "tokens": 15453, "turns": 1, "ok": true, "limit_hit": false, "subtype": "success", "ref": "issue#173", "run": "https://github.com/akinorinakamura/bass-tab/actions/runs/50590155649", "ts": "2026-12-20T06:18:07Z"}
+{"kind": "merge", "pr": 191, "title": "[agent] #173 [提案] ノートCSVの不正行を行番号つきで報告", "run": "https://github.com/akinorinakamura/bass-tab/actions/runs/50590155649", "ts": "2026-12-20T06:18:21Z"}
