@@ -92,7 +92,7 @@ def test_flac_ogg_input_gives_same_tab_as_wav(wav, tmp_path, tmp_root, mocks, na
 def test_flac_with_segment_is_rejected(tmp_path, tmp_root, mocks, capsys):
     src = tmp_path / "song.flac"
     src.write_bytes(b"fLaC" + b"\x00" * 64)
-    assert cli.main([str(src), "-o", str(tmp_path / "o.txt"), "--start", "0"]) == cli.EXIT_INVALID_INPUT
+    assert cli.main([str(src), "-o", str(tmp_path / "o.txt"), "--start", "0"]) == cli.EXIT_USAGE
     assert "WAV" in capsys.readouterr().err
 
 
@@ -267,7 +267,7 @@ def test_separation_failure(wav, tmp_root, mocks, monkeypatch, capsys):
         raise separate.SeparationError("壊れた")
 
     monkeypatch.setattr(separate, "separate_bass", boom)
-    assert cli.main([str(wav)]) == cli.EXIT_SEPARATION_FAILED
+    assert cli.main([str(wav)]) == cli.EXIT_PROCESSING_FAILED
     assert "エラー" in capsys.readouterr().err
     assert list(tmp_root.iterdir()) == []
 
@@ -277,7 +277,7 @@ def test_transcription_failure(wav, tmp_root, mocks, monkeypatch, capsys):
         raise cli.TranscriptionError("壊れた")
 
     monkeypatch.setattr(cli, "transcribe", boom)
-    assert cli.main([str(wav)]) == cli.EXIT_TRANSCRIPTION_FAILED
+    assert cli.main([str(wav)]) == cli.EXIT_PROCESSING_FAILED
     assert "エラー" in capsys.readouterr().err
     assert list(tmp_root.iterdir()) == []
 
@@ -458,7 +458,7 @@ def test_debug_dir_refuses_overwrite_without_force(wav, tmp_path, tmp_root, debu
     d = tmp_path / "dbg"
     d.mkdir()
     (d / "summary.txt").write_text("old")
-    assert cli.main([str(wav), "--debug-dir", str(d)]) == cli.EXIT_INVALID_INPUT
+    assert cli.main([str(wav), "--debug-dir", str(d)]) == cli.EXIT_OUTPUT_DEST
     assert (d / "summary.txt").read_text() == "old"
     assert cli.main([str(wav), "--debug-dir", str(d), "--force"]) == 0
     assert (d / "summary.txt").read_text(encoding="utf-8") != "old"
@@ -467,7 +467,7 @@ def test_debug_dir_refuses_overwrite_without_force(wav, tmp_path, tmp_root, debu
 def test_debug_dir_must_not_be_a_file(wav, tmp_path, tmp_root, debug_mocks):
     f = tmp_path / "file"
     f.write_text("x")
-    assert cli.main([str(wav), "--debug-dir", str(f)]) == cli.EXIT_INVALID_INPUT
+    assert cli.main([str(wav), "--debug-dir", str(f)]) == cli.EXIT_OUTPUT_DEST
 
 
 @pytest.mark.parametrize("name", ["summary.txt", "bass.wav", "notes_raw.csv", "notes_clean.csv", "notes.mid"])
@@ -477,7 +477,7 @@ def test_output_colliding_with_debug_file_is_rejected(wav, tmp_path, tmp_root, d
     if exists:
         d.mkdir()
     rc = cli.main([str(wav), "-o", str(d / name), "--debug-dir", str(d), "--force"])
-    assert rc == cli.EXIT_INVALID_INPUT
+    assert rc == cli.EXIT_OUTPUT_DEST
     if exists:  # dbg が無いときは、出力先の親が無い時点で別のメッセージで拒否される
         assert "デバッグ用ファイル" in capsys.readouterr().err
     assert not (d / name).exists()
@@ -518,7 +518,7 @@ def test_debug_dir_swapped_to_symlink_before_write_fails(wav, tmp_path, tmp_root
         return result
 
     monkeypatch.setattr(cli, "validate_debug_dir", validate_then_swap)
-    assert cli.main([str(wav), "--debug-dir", str(d)]) == cli.EXIT_OUTPUT_FAILED
+    assert cli.main([str(wav), "--debug-dir", str(d)]) == cli.EXIT_OUTPUT_DEST
     assert "シンボリックリンク" in capsys.readouterr().err
     assert list(other.iterdir()) == []
 
@@ -530,7 +530,7 @@ def test_debug_file_symlink_fails_at_write_time(wav, tmp_path, tmp_root, debug_m
     victim.write_text("keep")
     (d / "summary.txt").symlink_to(victim)
     rc = cli.main([str(wav), "--debug-dir", str(d), "--force"])
-    assert rc in (cli.EXIT_OUTPUT_FAILED, cli.EXIT_INVALID_INPUT)
+    assert rc in (cli.EXIT_OUTPUT_DEST, cli.EXIT_INPUT_FILE)
     assert victim.read_text() == "keep"
 
 
@@ -539,7 +539,7 @@ def test_save_bass_wav_oserror_is_output_failed(wav, tmp_path, tmp_root, debug_m
         raise OSError("disk full")
 
     monkeypatch.setattr(cli, "save_bass_wav", boom)
-    assert cli.main([str(wav), "--debug-dir", str(tmp_path / "dbg")]) == cli.EXIT_OUTPUT_FAILED
+    assert cli.main([str(wav), "--debug-dir", str(tmp_path / "dbg")]) == cli.EXIT_OUTPUT_DEST
     assert "デバッグ用ファイルを書き込めません" in capsys.readouterr().err
 
 
@@ -647,7 +647,7 @@ def test_progress_precedes_error_on_failed_stage(wav, tmp_root, mocks, monkeypat
         raise cli.TranscriptionError("失敗")
 
     monkeypatch.setattr(cli, "transcribe", boom)
-    assert cli.main([str(wav)]) == cli.EXIT_TRANSCRIPTION_FAILED
+    assert cli.main([str(wav)]) == cli.EXIT_PROCESSING_FAILED
     lines = capsys.readouterr().err.splitlines()
     assert lines[-2] == cli.PROGRESS_TRANSCRIBE_START
     assert lines[-1].startswith("エラー: 音程検出に失敗しました")
@@ -689,7 +689,7 @@ def test_default_time_signature_same_as_4_4(wav, tmp_root, mocks, capsys):
 
 @pytest.mark.parametrize("value", ["abc", "0/4", "4/3", "4/"])
 def test_invalid_time_signature_exits_2(wav, tmp_root, mocks, capsys, value):
-    assert cli.main([str(wav), "--time-signature", value]) == cli.EXIT_INVALID_INPUT
+    assert cli.main([str(wav), "--time-signature", value]) == cli.EXIT_USAGE
     err = capsys.readouterr().err
     assert "--time-signature" in err
     assert "Traceback" not in err
@@ -760,14 +760,14 @@ class _FailingStdout:
 
 def test_stdout_closed_pipe_exits_5_without_traceback(wav, tmp_root, mocks, monkeypatch, capsys):
     monkeypatch.setattr(cli.sys, "stdout", _FailingStdout(BrokenPipeError()))
-    assert cli.main([str(wav), "--quiet"]) == cli.EXIT_OUTPUT_FAILED == 5
+    assert cli.main([str(wav), "--quiet"]) == cli.EXIT_OUTPUT_DEST == 4
     assert "Traceback" not in capsys.readouterr().err
 
 
 def test_stdout_unencodable_exits_5_with_japanese_message(wav, tmp_root, mocks, monkeypatch, capsys):
     exc = UnicodeEncodeError("ascii", "あ", 0, 1, "ordinal not in range")
     monkeypatch.setattr(cli.sys, "stdout", _FailingStdout(exc))
-    assert cli.main([str(wav), "--quiet"]) == 5
+    assert cli.main([str(wav), "--quiet"]) == 4
     assert "文字コード" in capsys.readouterr().err
 
 
@@ -814,7 +814,7 @@ def test_no_separate_with_debug_dir_collision_still_rejected(wav, tmp_path, tmp_
     d = tmp_path / "dbg"
     d.mkdir()
     rc = cli.main([str(wav), "--no-separate", "-o", str(d / "bass.wav"), "--debug-dir", str(d), "--force"])
-    assert rc == cli.EXIT_INVALID_INPUT
+    assert rc == cli.EXIT_OUTPUT_DEST
     assert not (d / "bass.wav").exists()
 
 
@@ -825,9 +825,9 @@ def test_no_separate_with_debug_dir_saves_input_as_bass_wav(wav, tmp_path, tmp_r
 
 
 def test_no_separate_invalid_inputs_exit_nonzero(wav, tmp_path, tmp_root, mocks, capsys):
-    assert cli.main([str(tmp_path / "none.wav"), "--no-separate"]) == cli.EXIT_INVALID_INPUT
+    assert cli.main([str(tmp_path / "none.wav"), "--no-separate"]) == cli.EXIT_INPUT_FILE
     assert "エラー: 入力ファイルが見つかりません" in capsys.readouterr().err
-    assert cli.main([str(wav), "--no-separate", "--max-size-mb", "0.0001"]) == cli.EXIT_INVALID_INPUT
+    assert cli.main([str(wav), "--no-separate", "--max-size-mb", "0.0001"]) == cli.EXIT_INPUT_FILE
     assert "エラー" in capsys.readouterr().err
 
 

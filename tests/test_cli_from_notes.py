@@ -44,12 +44,12 @@ def _fingering():
 
 
 def test_input_and_from_notes_conflict(notes_csv, tmp_path, forbidden, capsys):
-    assert cli.main(["a.wav", "--from-notes", str(notes_csv), "--bpm", "100"]) == cli.EXIT_INVALID_INPUT
+    assert cli.main(["a.wav", "--from-notes", str(notes_csv), "--bpm", "100"]) == cli.EXIT_USAGE
     assert "同時" in capsys.readouterr().err
 
 
 def test_bpm_required(notes_csv, forbidden, capsys):
-    assert cli.main(["--from-notes", str(notes_csv)]) == cli.EXIT_INVALID_INPUT
+    assert cli.main(["--from-notes", str(notes_csv)]) == cli.EXIT_USAGE
     assert "--bpm" in capsys.readouterr().err
 
 
@@ -57,7 +57,7 @@ def test_missing_and_non_csv_and_parent_refs(tmp_path, forbidden, capsys):
     txt = tmp_path / "n.txt"
     txt.write_text("x")
     for path in (tmp_path / "none.csv", txt, tmp_path / ".." / "x.csv"):
-        assert cli.main(["--from-notes", str(path), "--bpm", "100"]) == cli.EXIT_INVALID_INPUT
+        assert cli.main(["--from-notes", str(path), "--bpm", "100"]) == cli.EXIT_INPUT_FILE
         assert "エラー" in capsys.readouterr().err
 
 
@@ -74,13 +74,13 @@ def test_missing_and_non_csv_and_parent_refs(tmp_path, forbidden, capsys):
 def test_bad_csv_rejected(tmp_path, forbidden, capsys, content):
     p = tmp_path / "bad.csv"
     p.write_text(content, encoding="utf-8")
-    assert cli.main(["--from-notes", str(p), "--bpm", "100"]) == cli.EXIT_INVALID_INPUT
+    assert cli.main(["--from-notes", str(p), "--bpm", "100"]) == cli.EXIT_INPUT_FILE
     assert "エラー" in capsys.readouterr().err
 
 
 def test_output_same_as_notes_csv_rejected(notes_csv, forbidden):
     code = cli.main(["--from-notes", str(notes_csv), "--bpm", "100", "-o", str(notes_csv), "--force"])
-    assert code == cli.EXIT_INVALID_INPUT
+    assert code == cli.EXIT_OUTPUT_DEST
 
 
 def test_hard_passage_warning_on_stderr_not_in_tab(notes_csv, tmp_path, forbidden, monkeypatch, capsys):
@@ -115,7 +115,7 @@ def test_output_mid(notes_csv, tmp_path, forbidden):
     data = out.read_bytes()
     assert data[:4] == b"MThd"
     assert round(60_000_000 / 90).to_bytes(3, "big") in data
-    assert cli.main(args) == cli.EXIT_INVALID_INPUT
+    assert cli.main(args) == cli.EXIT_OUTPUT_DEST
     assert out.read_bytes() == data  # --force なしでは上書きしない
     assert cli.main([*args, "--force"]) == 0
 
@@ -124,7 +124,7 @@ def test_output_mid_no_notes_is_error(tmp_path, forbidden):
     csv = tmp_path / "empty.csv"
     debug_output.write_notes_clean(csv, [])
     out = tmp_path / "out.mid"
-    assert cli.main(["--from-notes", str(csv), "--bpm", "90", "-o", str(out), "-q"]) == cli.EXIT_UNEXPECTED
+    assert cli.main(["--from-notes", str(csv), "--bpm", "90", "-o", str(out), "-q"]) == cli.EXIT_PROCESSING_FAILED
     assert not out.exists()
 
 
@@ -135,7 +135,7 @@ def _write_csv(path, rows):
 def test_huge_time_rejected(tmp_path, forbidden, capsys):
     p = tmp_path / "n.csv"
     _write_csv(p, ["1e9,1000000001,40"])
-    assert cli.main(["--from-notes", str(p), "--bpm", "100", "-q"]) == cli.EXIT_INVALID_INPUT
+    assert cli.main(["--from-notes", str(p), "--bpm", "100", "-q"]) == cli.EXIT_INPUT_FILE
     assert "大きすぎ" in capsys.readouterr().err
 
 
@@ -163,7 +163,7 @@ def test_time_signature_grid_combination(notes_csv, tmp_path, forbidden, capsys,
         assert code == 0
     else:
         # forbidden により、分離・検出が呼ばれたら AssertionError で失敗する
-        assert code == cli.EXIT_INVALID_INPUT
+        assert code == cli.EXIT_USAGE
         assert f"拍子 {sig}" in err and f"grid {grid}" in err and "使える grid は" in err
 
 
@@ -249,7 +249,7 @@ def test_max_fret_invalid_exits_2(notes_csv, capsys, forbidden, value):
 def test_bad_csv_reports_line_and_column(tmp_path, forbidden, capsys, content, expected):
     p = tmp_path / "bad.csv"
     p.write_text(content, encoding="utf-8")
-    assert cli.main(["--from-notes", str(p), "--bpm", "100"]) == cli.EXIT_INVALID_INPUT
+    assert cli.main(["--from-notes", str(p), "--bpm", "100"]) == cli.EXIT_INPUT_FILE
     err = capsys.readouterr().err
     assert all(e in err for e in expected)
     assert "Traceback" not in err

@@ -47,10 +47,10 @@ DEFAULT_WIDTH = 80
 TIME_SIGNATURE_UNITS = (1, 2, 4, 8, 16)  # export.py の制約に合わせる
 
 EXIT_UNEXPECTED = 1
-EXIT_INVALID_INPUT = 2
-EXIT_SEPARATION_FAILED = 3
-EXIT_TRANSCRIPTION_FAILED = 4
-EXIT_OUTPUT_FAILED = 5
+EXIT_USAGE = 2  # 使い方の誤り（オプションの値・組み合わせ）
+EXIT_INPUT_FILE = 3  # 入力ファイルの問題（存在しない・形式・サイズ・中身が不正）
+EXIT_OUTPUT_DEST = 4  # 出力先の問題（既にある・書き込めない）
+EXIT_PROCESSING_FAILED = 5  # 処理中の失敗（分離・音程検出・MIDI化）
 EXIT_INTERRUPTED = 130  # Ctrl+C（128 + SIGINT）
 
 MESSAGE_INTERRUPTED = "中断しました"
@@ -273,7 +273,7 @@ def _separate_and_transcribe(
                         save_bass_wav(debug_dir, bass_wav)  # 一時ディレクトリが消える前に退避
                     except OSError as e:
                         print(f"エラー: デバッグ用ファイルを書き込めません: {e}", file=sys.stderr)
-                        return None, EXIT_OUTPUT_FAILED
+                        return None, EXIT_OUTPUT_DEST
                     notes = transcribe(
                         bass_wav,
                         max_size_bytes=sys.maxsize,
@@ -297,13 +297,13 @@ def _separate_and_transcribe(
                 progress(PROGRESS_TRANSCRIBE_DONE)
             except (TranscriptionError, InputValidationError) as e:
                 print(f"エラー: 音程検出に失敗しました: {e}", file=sys.stderr)
-                return None, EXIT_TRANSCRIPTION_FAILED
+                return None, EXIT_PROCESSING_FAILED
     except SeparationError as e:
         print(f"エラー: 音源分離に失敗しました: {e}", file=sys.stderr)
-        return None, EXIT_SEPARATION_FAILED
+        return None, EXIT_PROCESSING_FAILED
     except InputValidationError as e:
         print(f"エラー: {e}", file=sys.stderr)
-        return None, EXIT_INVALID_INPUT
+        return None, EXIT_INPUT_FILE
     except Exception as e:
         print(f"エラー: 音源の処理中に予期しない問題が起きました: {e}", file=sys.stderr)
         return None, EXIT_UNEXPECTED
@@ -318,7 +318,7 @@ class _Exit(Exception):
         self.code = code
 
 
-def _fail(message: str, code: int = EXIT_INVALID_INPUT) -> _Exit:
+def _fail(message: str, code: int = EXIT_USAGE) -> _Exit:
     """「エラー: ...」を標準エラー出力に出し、打ち切り用の例外を返す（raise _fail(...) の形で使う）。"""
     print(f"エラー: {message}", file=sys.stderr)
     return _Exit(code)
@@ -563,6 +563,9 @@ def _validate_inputs(args, config: PipelineConfig, stack: contextlib.ExitStack) 
             input_path = validate_notes_path(args.from_notes, max_size_bytes=config.max_size)
         else:
             input_path = validate_audio_path(args.input, max_size_bytes=config.max_size)
+    except InputValidationError as e:
+        raise _fail(str(e), EXIT_INPUT_FILE) from None
+    try:
         if args.output:
             output_path = validate_output_path(args.output, input_path=input_path, force=args.force)
         if args.debug_dir:
@@ -573,7 +576,7 @@ def _validate_inputs(args, config: PipelineConfig, stack: contextlib.ExitStack) 
                     f"出力先がデバッグ用ファイルと同じパスです: {output_path}（別のファイル名にしてください）"
                 )
     except InputValidationError as e:
-        raise _fail(str(e)) from None
+        raise _fail(str(e), EXIT_OUTPUT_DEST) from None
     if args.bpm is not None and not is_valid_bpm(args.bpm):
         raise _fail(f"--bpm は {MIN_BPM:g}〜{MAX_BPM:g} の範囲で指定してください")
     notes_from_csv = None
@@ -581,7 +584,7 @@ def _validate_inputs(args, config: PipelineConfig, stack: contextlib.ExitStack) 
         try:
             notes_from_csv = read_notes_csv(input_path)
         except InputValidationError as e:
-            raise _fail(str(e)) from None
+            raise _fail(str(e), EXIT_INPUT_FILE) from None
     work_input = str(input_path)  # 検証済みの解決パス。区間指定があるときは、切り出した一時WAVに差し替える
     if notes_from_csv is None and (args.start is not None or args.end is not None):
         try:
@@ -690,9 +693,14 @@ def run_pipeline(
         )
         if config.midi_output:
             # ノート0件は ValueError → 下で作成失敗として扱う
-            output = to_midi_bytes(notes, bpm, offset, config.beats_per_bar, config.beat_unit)
+            try:
+                output = to_midi_bytes(notes, bpm, offset, config.beats_per_bar, config.beat_unit)
+            except ValueError as e:
+                raise _fail(f"TAB譜の作成に失敗しました: {e}", EXIT_PROCESSING_FAILED) from None
         timings[STAGE_FINGERING] = _clock() - fingering_started
         progress(PROGRESS_FINGERING_DONE)
+    except _Exit:
+        raise
     except Exception as e:
         raise _fail(f"TAB譜の作成に失敗しました: {e}", EXIT_UNEXPECTED) from None
 
@@ -709,7 +717,7 @@ def run_pipeline(
                 timings=timings,
             )
         except OSError as e:
-            raise _fail(f"デバッグ用ファイルを書き込めません: {e}", EXIT_OUTPUT_FAILED) from None
+            raise _fail(f"デバッグ用ファイルを書き込めません: {e}", EXIT_OUTPUT_DEST) from None
 
     return PipelineResult(
         output=output,
@@ -733,9 +741,9 @@ def _write_output(output, inputs: _Inputs, args) -> None:
         try:
             write_output_atomic(inputs.output_path, output, input_path=inputs.input_path, force=args.force)
         except InputValidationError as e:
-            raise _fail(str(e)) from None
+            raise _fail(str(e), EXIT_OUTPUT_DEST) from None
         except OSError as e:
-            raise _fail(f"出力ファイルを書き込めません: {e}", EXIT_OUTPUT_FAILED) from None
+            raise _fail(f"出力ファイルを書き込めません: {e}", EXIT_OUTPUT_DEST) from None
         return
     try:
         print(output)
@@ -744,14 +752,14 @@ def _write_output(output, inputs: _Inputs, args) -> None:
         # パイプが先に閉じられた（| head など）。終了時の再フラッシュで例外が出ないよう標準出力を捨て先に差し替える
         with contextlib.suppress(OSError, ValueError):
             sys.stdout = open(os.devnull, "w")
-        raise _Exit(EXIT_OUTPUT_FAILED) from None
+        raise _Exit(EXIT_OUTPUT_DEST) from None
     except UnicodeEncodeError as e:
         raise _fail(
             f"標準出力の文字コードでTABを出力できません: {e}（--output でファイルに保存してください）",
-            EXIT_OUTPUT_FAILED,
+            EXIT_OUTPUT_DEST,
         ) from None
     except OSError as e:
-        raise _fail(f"標準出力に書き込めません: {e}", EXIT_OUTPUT_FAILED) from None
+        raise _fail(f"標準出力に書き込めません: {e}", EXIT_OUTPUT_DEST) from None
 
 
 def _report(res: PipelineResult, config: PipelineConfig) -> None:
