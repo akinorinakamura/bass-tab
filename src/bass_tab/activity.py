@@ -5,6 +5,7 @@ Demucs のベースステムには、ベースが休んでいる間も他楽器�
 """
 from __future__ import annotations
 
+import bisect
 import importlib
 import os
 from collections.abc import Sequence
@@ -57,8 +58,29 @@ def find_silent_regions(
 
 
 def drop_notes_in_silence(notes: Sequence[Note], regions: Sequence[Region]) -> list[Note]:
-    """``regions`` のどれかの中で始まるノートを捨てる（純粋関数）。"""
-    return [n for n in notes if not any(s <= n.start < e for s, e in regions)]
+    """``regions`` のどれかの中で始まるノートを捨てる（純粋関数）。区間は ``start <= t < end``。
+
+    ``find_silent_regions`` の返す区間は時刻順で重ならない。念のため、順不同・重なりがあっても
+    正しく動くよう、先に開始時刻で並べて重なりを併合してから二分探索で判定する
+    （O((n + m) log m)）。
+    """
+    merged: list[Region] = []
+    for s, e in sorted(regions):
+        if e <= s:
+            continue
+        if merged and s <= merged[-1][1]:
+            if e > merged[-1][1]:
+                merged[-1] = (merged[-1][0], e)
+        else:
+            merged.append((s, e))
+    starts = [s for s, _ in merged]
+    kept: list[Note] = []
+    for n in notes:
+        i = bisect.bisect_right(starts, n.start) - 1
+        if i >= 0 and n.start < merged[i][1]:
+            continue
+        kept.append(n)
+    return kept
 
 
 def measure_rms(wav_path: str | os.PathLike[str]) -> tuple[list[float], float]:
