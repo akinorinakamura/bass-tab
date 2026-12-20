@@ -81,3 +81,27 @@ def test_cli_preview_empty_notes_makes_no_file(tmp_path, monkeypatch):
     wav = tmp_path / "p.wav"
     assert cli.main(["--from-notes", str(csv), "--bpm", "100", "--preview", str(wav), "-q"]) == cli.EXIT_PROCESSING_FAILED
     assert not wav.exists()
+
+
+def test_long_note_synthesis_is_capped():
+    from bass_tab.preview import MAX_NOTE_SYNTH_SECONDS, synthesize_preview
+
+    out = synthesize_preview([Note(start=0.0, duration=3000.0, midi=33)])
+    assert len(out) == 3000 * SAMPLE_RATE  # 長さは終了時刻のまま
+    cap = int(MAX_NOTE_SYNTH_SECONDS * SAMPLE_RATE)
+    assert np.max(np.abs(out[cap + 10:])) == 0.0  # 打ち切り以降は無音
+
+
+def test_short_note_unchanged_by_cap():
+    from bass_tab.preview import synthesize_preview
+
+    out = synthesize_preview([Note(start=0.0, duration=1.0, midi=33)])
+    assert np.max(np.abs(out[-5:])) < 1e-3  # リリースで終端は0付近
+
+
+def test_too_many_long_notes_rejected():
+    from bass_tab.preview import synthesize_preview
+
+    notes = [Note(start=0.0, duration=3000.0, midi=33)] * 10000
+    with pytest.raises(ValueError, match="多すぎ"):
+        synthesize_preview(notes)

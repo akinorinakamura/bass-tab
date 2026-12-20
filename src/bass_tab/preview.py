@@ -7,7 +7,9 @@ import numpy as np
 
 SAMPLE_RATE = 22050
 MAX_PREVIEW_SECONDS = 3600.0  # これを超える長さは、メモリを使いすぎるので拒否する
-PEAK = 0.9  # 正規化後の最大振幅（クリッピング防止）
+MAX_NOTE_SYNTH_SECONDS = 8.0  # 1ノートの合成長の上限（減衰は約13時定数分で無視できる）
+MAX_SYNTH_SAMPLES = 200_000_000  # 全ノートの合成サンプル数の合計の上限
+PEAK = 0.9 # 正規化後の最大振幅（クリッピング防止）
 ATTACK_SECONDS = 0.005
 RELEASE_SECONDS = 0.01
 DECAY_SECONDS = 0.6  # 振幅が 1/e になるまでの時間
@@ -29,16 +31,26 @@ def synthesize_preview(notes, sample_rate: int = SAMPLE_RATE) -> np.ndarray:
     if end > MAX_PREVIEW_SECONDS:
         raise ValueError(f"プレビューが長すぎます（{MAX_PREVIEW_SECONDS:g} 秒まで）")
     total = max(1, round(end * sample_rate))
-    out = np.zeros(total, dtype=np.float64)
+    spans = []
+    synth_samples = 0
     for n in valid:
         first = round(max(n.start, 0.0) * sample_rate)
-        last = min(total, first + max(1, round(n.duration * sample_rate)))
+        length = max(1, round(min(n.duration, MAX_NOTE_SYNTH_SECONDS) * sample_rate))
+        last = min(total, first + length)
         if first >= last:
             continue
+        spans.append((n, first, last))
+        synth_samples += last - first
+        if synth_samples > MAX_SYNTH_SAMPLES:
+            raise ValueError("プレビューのノートが多すぎます（合成量の上限を超えました）")
+    out = np.zeros(total, dtype=np.float64)
+    for n, first, last in spans:
         t = np.arange(last - first) / sample_rate
+        # 減衰が無視できる長さで打ち切る。打ち切った場合はその終端に合わせてリリースをかける
+        note_len = min(n.duration, MAX_NOTE_SYNTH_SECONDS)
         envelope = np.exp(-t / DECAY_SECONDS)
         envelope *= np.minimum(1.0, t / ATTACK_SECONDS)
-        envelope *= np.minimum(1.0, (n.duration - t) / RELEASE_SECONDS).clip(0.0, 1.0)
+        envelope *= np.minimum(1.0, (note_len - t) / RELEASE_SECONDS).clip(0.0, 1.0)
         out[first:last] += np.sin(2 * np.pi * _midi_to_hz(n.midi) * t) * envelope
     peak = float(np.max(np.abs(out)))
     if peak <= 0:
