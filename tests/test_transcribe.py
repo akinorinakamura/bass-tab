@@ -251,3 +251,57 @@ def test_mono_result_never_overlaps_and_sorted():
     for x, y in zip(out, out[1:]):
         assert x.end <= y.start + 1e-9
     assert to_monophonic([]) == []
+
+
+def _to_monophonic_reference(notes, octave_ratio=0.5):
+    """旧実装（二重ループ）。新実装との一致確認用。"""
+    from bass_tab.transcribe import _EPS, SAME_STRENGTH_STEP, _overlaps
+
+    items = list(notes)
+    harmonic = set()
+    for i, hi in enumerate(items):
+        for lo in items:
+            if (
+                hi.midi - lo.midi in (12, 24)
+                and lo.amplitude >= hi.amplitude * octave_ratio
+                and _overlaps(hi, lo)
+            ):
+                harmonic.add(i)
+                break
+    candidates = [n for i, n in enumerate(items) if i not in harmonic]
+    candidates.sort(
+        key=lambda n: (-int(n.amplitude / SAME_STRENGTH_STEP + _EPS), n.midi, n.start)
+    )
+    chosen = []
+    for n in candidates:
+        if not any(_overlaps(n, c) for c in chosen):
+            chosen.append(n)
+    return sorted(chosen, key=lambda n: (n.start, n.midi))
+
+
+def _random_raw_notes(rng, count, span):
+    notes = []
+    for _ in range(count):
+        start = round(rng.uniform(0, span), 2)
+        end = round(start + rng.uniform(0.05, 1.5), 2)
+        notes.append(RawNote(start, end, rng.randint(28, 60), round(rng.uniform(0.1, 1.0), 2)))
+    return notes
+
+
+def test_to_monophonic_matches_reference_on_random_notes():
+    import random
+
+    rng = random.Random(0)
+    for _ in range(200):
+        notes = _random_raw_notes(rng, rng.randint(0, 40), 10)
+        assert to_monophonic(notes) == _to_monophonic_reference(notes)
+
+
+def test_to_monophonic_is_fast_for_many_notes():
+    import random
+    import time
+
+    notes = _random_raw_notes(random.Random(1), 10000, 4000)
+    t0 = time.perf_counter()
+    to_monophonic(notes)
+    assert time.perf_counter() - t0 < 5.0
