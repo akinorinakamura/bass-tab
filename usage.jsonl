@@ -460,3 +460,4 @@
 {"kind": "merge", "pr": 195, "title": "[agent] #177 [指摘] 重なるノート数の数え上げが二次時間", "run": "https://github.com/akinorinakamura/bass-tab/actions/runs/50623976596", "ts": "2026-12-20T12:20:02Z"}
 {"kind": "usage", "role": "developer", "cost": 0.29145730000000003, "tokens": 50218, "turns": 28, "ok": true, "limit_hit": false, "subtype": "success", "ref": "issue#178", "run": "https://github.com/akinorinakamura/bass-tab/actions/runs/50624317753", "ts": "2026-12-20T12:22:11Z"}
 {"kind": "usage", "role": "reviewer", "cost": 0.09530280000000001, "tokens": 19722, "turns": 4, "ok": true, "limit_hit": false, "subtype": "success", "ref": "issue#178", "run": "https://github.com/akinorinakamura/bass-tab/actions/runs/50624317753", "ts": "2026-12-20T12:22:29Z"}
+{"kind": "merge", "pr": 196, "title": "[agent] #178 [提案] BPM手動指定 --bpm でテンポ検出の誤りを直せる", "run": "https://github.com/akinorinakamura/bass-tab/actions/runs/50624317753", "ts": "2026-12-20T12:22:44Z"}
