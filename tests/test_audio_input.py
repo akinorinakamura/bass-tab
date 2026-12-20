@@ -213,7 +213,7 @@ def test_output_symlink_rejected(tmp_path):
 def test_cli_output_same_as_input_exit_2(tmp_path, capsys):
     wav = make_wav(tmp_path / "a.wav")
     before = wav.read_bytes()
-    assert main([str(wav), "-o", str(wav)]) == 2
+    assert main([str(wav), "-o", str(wav)]) == 4
     assert wav.read_bytes() == before
     assert "エラー" in capsys.readouterr().err
 
@@ -222,7 +222,7 @@ def test_cli_output_existing_exit_2(tmp_path):
     wav = make_wav(tmp_path / "a.wav")
     out = tmp_path / "out.txt"
     out.write_text("old")
-    assert main([str(wav), "-o", str(out)]) == 2
+    assert main([str(wav), "-o", str(out)]) == 4
     assert out.read_text() == "old"
 
 
@@ -232,31 +232,31 @@ def test_cli_output_symlink_exit_2(tmp_path):
     real.write_text("old")
     link = tmp_path / "link.txt"
     link.symlink_to(real)
-    assert main([str(wav), "-o", str(link), "--force"]) == 2
+    assert main([str(wav), "-o", str(link), "--force"]) == 4
     assert real.read_text() == "old"
 
 
 def test_cli_missing_input_exit_2(tmp_path, capsys):
-    assert main([str(tmp_path / "none.wav")]) == 2
+    assert main([str(tmp_path / "none.wav")]) == 3
     assert "エラー" in capsys.readouterr().err
 
 
 def test_cli_fake_wav_exit_2(tmp_path, capsys):
     p = tmp_path / "fake.wav"
     p.write_bytes(b"xxxx")
-    assert main([str(p)]) == 2
+    assert main([str(p)]) == 3
     assert "WAV" in capsys.readouterr().err
 
 
 def test_cli_bad_output_exit_2(tmp_path, capsys):
     p = make_wav(tmp_path / "a.wav")
-    assert main([str(p), "--output", str(tmp_path / "nodir" / "o.txt")]) == 2
+    assert main([str(p), "--output", str(tmp_path / "nodir" / "o.txt")]) == 4
     assert "親ディレクトリ" in capsys.readouterr().err
 
 
 def test_cli_size_limit_option(tmp_path, capsys):
     p = make_wav(tmp_path / "a.wav", frames=10000)
-    assert main([str(p), "--max-size-mb", "0.001"]) == 2
+    assert main([str(p), "--max-size-mb", "0.001"]) == 3
 
 
 def test_cli_valid_input_passes_validation(tmp_path, capsys):

@@ -155,3 +155,59 @@ def test_from_notes_requires_bpm(capsys, tmp_path):
     p = tmp_path / "notes.csv"
     p.write_text("start,duration,midi\n")
     _assert_clean_error(*_run(capsys, ["--from-notes", p]))
+
+
+# --- 失敗理由ごとの終了コード（README の表と一致させる） ---
+
+
+def test_exit_code_usage_error(capsys, wav2):
+    code, err = _run(capsys, [wav2, "--bpm", "100", "--time-signature", "abc"])
+    assert code == cli.EXIT_USAGE == 2
+    _assert_clean_error(code, err)
+
+
+def test_exit_code_missing_input(capsys, tmp_path):
+    code, err = _run(capsys, [tmp_path / "missing.wav"])
+    assert code == cli.EXIT_INPUT_FILE == 3
+    _assert_clean_error(code, err)
+
+
+def test_exit_code_invalid_wav(capsys, tmp_path):
+    bad = tmp_path / "bad.wav"
+    bad.write_bytes(b"not a wav")
+    code, err = _run(capsys, [bad])
+    assert code == cli.EXIT_INPUT_FILE
+    _assert_clean_error(code, err)
+
+
+def test_exit_code_output_exists_without_force(capsys, wav2, tmp_path):
+    out = tmp_path / "out.txt"
+    out.write_text("old", encoding="utf-8")
+    code, err = _run(capsys, [wav2, "-o", out])
+    assert code == cli.EXIT_OUTPUT_DEST == 4
+    _assert_clean_error(code, err)
+    assert out.read_text(encoding="utf-8") == "old"
+
+
+def test_exit_code_processing_failure(capsys, wav2, monkeypatch):
+    def boom(*a, **k):
+        raise separate.SeparationError("壊れた")
+
+    monkeypatch.setattr(separate, "separate_bass", boom)
+    code, err = _run(capsys, [wav2])
+    assert code == cli.EXIT_PROCESSING_FAILED == 5
+    _assert_clean_error(code, err)
+
+
+def test_exit_code_no_notes_midi_is_processing_failure(capsys, wav2, tmp_path, monkeypatch):
+    monkeypatch.setattr(cli, "transcribe", lambda p, max_size_bytes=None, engine=None, **kw: [])
+    code, err = _run(capsys, [wav2, "-o", tmp_path / "o.mid", "-q"])
+    assert code == cli.EXIT_PROCESSING_FAILED
+    _assert_clean_error(code, err)
+
+
+def test_exit_code_no_notes_text_tab_stays_success(capsys, wav2, monkeypatch):
+    monkeypatch.setattr(cli, "transcribe", lambda p, max_size_bytes=None, engine=None, **kw: [])
+    code, err = _run(capsys, [wav2, "-q"])
+    assert code == 0
+    assert cli.WARNING_NO_NOTES in err

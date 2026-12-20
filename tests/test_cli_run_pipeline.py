@@ -24,5 +24,5 @@ def test_run_pipeline_failure_raises_exit_with_code(capsys):
     config = cli.PipelineConfig(bpm=120.0, midi_output=True, quiet=True)
     with pytest.raises(cli._Exit) as exc:  # ノート0件のMIDIは作れない
         cli.run_pipeline("unused.wav", [], config)
-    assert exc.value.code == cli.EXIT_UNEXPECTED
+    assert exc.value.code == cli.EXIT_PROCESSING_FAILED
     assert "TAB譜の作成に失敗しました" in capsys.readouterr().err

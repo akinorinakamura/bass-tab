@@ -55,14 +55,17 @@ def test_supported_input_formats_are_documented():
 def test_exit_codes_are_documented():
     codes = [
         cli.EXIT_UNEXPECTED,
-        cli.EXIT_INVALID_INPUT,
-        cli.EXIT_SEPARATION_FAILED,
-        cli.EXIT_TRANSCRIPTION_FAILED,
-        cli.EXIT_OUTPUT_FAILED,
+        cli.EXIT_USAGE,
+        cli.EXIT_INPUT_FILE,
+        cli.EXIT_OUTPUT_DEST,
+        cli.EXIT_PROCESSING_FAILED,
     ]
     assert codes == [1, 2, 3, 4, 5]
-    for code in codes:
+    for code in [0, *codes, cli.EXIT_INTERRUPTED]:
         assert re.search(rf"^\| {code} \|", README, re.MULTILINE), code
+    # 表にある終了コードは、実装で定義したものだけ
+    documented = {int(m) for m in re.findall(r"^\| (\d+) \|", README, re.MULTILINE)}
+    assert documented == {0, *codes, cli.EXIT_INTERRUPTED}
 
 
 def test_readme_states_privacy_notes():

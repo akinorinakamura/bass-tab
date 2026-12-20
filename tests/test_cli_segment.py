@@ -126,7 +126,7 @@ def test_temp_removed_when_pipeline_fails(wav10, tmp_root, seen, monkeypatch):
         raise separate.SeparationError("boom")
 
     monkeypatch.setattr(separate, "separate_bass", fail)
-    assert cli.main([str(wav10), "--start", "1", "--end", "2"]) == cli.EXIT_SEPARATION_FAILED
+    assert cli.main([str(wav10), "--start", "1", "--end", "2"]) == cli.EXIT_PROCESSING_FAILED
     assert list(tmp_root.iterdir()) == []
 
 
