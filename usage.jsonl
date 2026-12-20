@@ -468,3 +468,4 @@
 {"kind": "merge", "pr": 197, "title": "[agent] #179 [指摘] pYINが長い音源で大量のメモリを使う", "run": "https://github.com/akinorinakamura/bass-tab/actions/runs/50624317753", "ts": "2026-12-20T12:25:30Z"}
 {"kind": "usage", "role": "developer", "cost": 0.16041860000000002, "tokens": 27179, "turns": 9, "ok": true, "limit_hit": false, "subtype": "success", "ref": "issue#180", "run": "https://github.com/akinorinakamura/bass-tab/actions/runs/50624890179", "ts": "2026-12-20T12:27:42Z"}
 {"kind": "usage", "role": "reviewer", "cost": 0.0645471, "tokens": 13326, "turns": 1, "ok": true, "limit_hit": false, "subtype": "success", "ref": "issue#180", "run": "https://github.com/akinorinakamura/bass-tab/actions/runs/50624890179", "ts": "2026-12-20T12:28:08Z"}
+{"kind": "merge", "pr": 198, "title": "[agent] #180 [指摘] to_monophonicが二重ループで二次時間", "run": "https://github.com/akinorinakamura/bass-tab/actions/runs/50624890179", "ts": "2026-12-20T12:28:23Z"}
