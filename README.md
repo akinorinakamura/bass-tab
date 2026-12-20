@@ -49,6 +49,7 @@ WAV を渡すと、ベースを分離して音程を検出し、テキストのT
 | `--engine` | 音程検出の方式（`--help` で選択肢を確認できる） |
 | `--debug-dir` | 途中経過（bass.wav・ノートCSV・MIDI・summary.txt）を保存するディレクトリ |
 | `--no-separate` | 音源分離を行わず、入力WAVをベース単体のものとして扱う（ベース単体のWAV用）。`--debug-dir` が保存した `bass.wav` を入力にすれば、分離をやり直さずにBPMや `--engine` を変えて試せる（例: `bass-tab dbg/bass.wav --no-separate --bpm 120`） |
+| `--trim` | 最初のノートが入る小節より前の空小節をテキストTABから除き、先頭から詰める（MIDI出力は変えない）。BPMは変わらず、小節番号と「弾きにくい箇所」の警告は詰めた後の番号になる。除いた小節数は要約に出す |
 | `--reuse-stem` | `--debug-dir` に保存済みの分離ベース音源（`bass.wav`）を使い、分離を飛ばす。入力ファイルのサイズ・更新時刻（と `--start`/`--end`）が保存時と同じときだけ有効で、違う・壊れている・無いときは警告を出して通常どおり分離する。`--debug-dir` が必須で、`--no-separate` とは併用できない。debug-dir 内のファイルは `--force` なしでも上書きする |
 | `--from-notes` | `--debug-dir` が保存したノートCSV（`notes_clean.csv` 等）から、分離・検出を飛ばしてTABだけ作る。WAVとは同時に指定できず、`--bpm` が必須 |
 | `-q`, `--quiet` | 進捗表示を出さない |
