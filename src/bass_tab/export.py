@@ -156,15 +156,18 @@ def format_header(
     tuning: tuple[int, ...] | None = None,
     bpm_auto: bool = False,
     transpose: int = 0,
+    bpm_manual: bool = False,
 ) -> str:
     """TAB の先頭に付ける1行のコメント（純粋関数）。調弦は低い弦から順に固定。
 
     ``transpose`` が 0 以外のときだけ、移調量（半音）を添える。
 
     ``bpm_auto`` が True のときだけ、自動検出の注記を添える。
+    ``bpm_manual`` が True のときは、BPM の直後に「（指定）」を添える。
     """
     names = " ".join(midi_to_note_name(m) for m in (tuning if tuning is not None else STANDARD_TUNING))
-    line = f"# BPM: {bpm:g} / 拍子: {beats_per_bar}/{beat_unit} / 調弦: {names}"
+    bpm_note = "（指定）" if bpm_manual else ""
+    line = f"# BPM: {bpm:g}{bpm_note} / 拍子: {beats_per_bar}/{beat_unit} / 調弦: {names}"
     if transpose:
         line += f" / 移調: {transpose:+d}半音"
     if bpm_auto:
@@ -187,6 +190,7 @@ def to_text_tab(
     show_duration: bool = False,
     grid: int = DEFAULT_GRID,
     transpose: int = 0,
+    bpm_manual: bool = False,
 ) -> str:
     """割り当て結果を ASCII TAB（高い弦から順）に変換する。先頭に「#」のヘッダ行（BPM・拍子・調弦）を付ける。
 
@@ -292,7 +296,7 @@ def to_text_tab(
         width += w
     lines_of_bars.append(cur)
 
-    out: list[str] = [format_header(bpm, beats_per_bar, beat_unit, tuning, bpm_auto, transpose)]
+    out: list[str] = [format_header(bpm, beats_per_bar, beat_unit, tuning, bpm_auto, transpose, bpm_manual)]
     for group in lines_of_bars:
         # 小節番号行（1始まり）。各小節の先頭の列の上に置く。次の番号と重ならないよう小節幅に収める
         number_line = " " * prefix

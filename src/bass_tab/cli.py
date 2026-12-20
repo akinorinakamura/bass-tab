@@ -96,7 +96,18 @@ def _positive_finite_float(text: str) -> float:
     return value
 
 
-MAX_SIZE_MB_LIMIT = 1024 * 1024  # 1TB。これを超える指定は非現実的として拒否する
+def _bpm_float(text: str) -> float:
+    """argparse の type 用。MIN_BPM〜MAX_BPM の数だけを受け付ける（nan は不可）。"""
+    try:
+        value = float(text)
+    except ValueError:
+        raise argparse.ArgumentTypeError(f"数値で指定してください: {text!r}") from None
+    if not is_valid_bpm(value):
+        raise argparse.ArgumentTypeError(f"{MIN_BPM:g}〜{MAX_BPM:g} の範囲で指定してください: {text!r}")
+    return value
+
+
+MAX_SIZE_MB_LIMIT =1024 * 1024  # 1TB。これを超える指定は非現実的として拒否する
 
 
 def _max_size_mb(text: str) -> float:
@@ -381,7 +392,7 @@ def build_parser() -> argparse.ArgumentParser:
     )
     parser.add_argument(
         "--bpm",
-        type=float,
+        type=_bpm_float,
         help=f"BPMを手動で指定（{MIN_BPM:g}〜{MAX_BPM:g}）。省略時は自動検出。倍・半分に検出されたときはこれで直す",
     )
     parser.add_argument(
@@ -686,6 +697,7 @@ def run_pipeline(
             beats_per_bar=config.beats_per_bar,
             beat_unit=config.beat_unit,
             bpm_auto=config.bpm is None,
+            bpm_manual=config.bpm is not None,
             grid=config.grid,
             transpose=config.transpose,
             max_width=config.width,

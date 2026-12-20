@@ -245,8 +245,10 @@ def test_manual_bpm_skips_detection(wav, tmp_path, tmp_root, mocks):
 
 @pytest.mark.parametrize("bad", ["0", "1000", "nan"])
 def test_invalid_manual_bpm(wav, tmp_root, mocks, capsys, bad):
-    assert cli.main([str(wav), "--bpm", bad]) != 0
-    assert "エラー" in capsys.readouterr().err
+    with pytest.raises(SystemExit) as exc:
+        cli.main([str(wav), "--bpm", bad])
+    assert exc.value.code != 0
+    assert "--bpm" in capsys.readouterr().err
 
 
 def test_detected_offset_is_passed_to_export(wav, tmp_path, tmp_root, mocks):
@@ -705,8 +707,38 @@ def test_header_no_auto_note_with_manual_bpm_and_five_strings(wav, tmp_root, moc
     monkeypatch.setattr(cli, "transcribe", lambda p, **kw: [Note(start=0.0, duration=0.5, midi=33)])
     assert cli.main([str(wav), "-q", "--bpm", "90", "--strings", "5"]) == 0
     first = capsys.readouterr().out.splitlines()[0]
-    assert first.startswith("# BPM: 90 /") and "自動検出" not in first
+    assert first.startswith("# BPM: 90（指定） /") and "自動検出" not in first
     assert "調弦: B0 E1 A1 D2 G2" in first
+
+
+@pytest.mark.parametrize("bad", ["0", "-5", "abc", "1000", "nan", "inf"])
+def test_bpm_rejected_at_argparse_with_japanese_message(wav, tmp_root, mocks, capsys, bad):
+    with pytest.raises(SystemExit) as exc:
+        cli.main([str(wav), "--bpm", bad])
+    assert exc.value.code == cli.EXIT_USAGE
+    err = capsys.readouterr().err
+    assert "--bpm" in err and ("指定してください" in err)
+    assert mocks["bpm"] == 0
+
+
+def test_manual_bpm_marked_in_header_summary_and_midi(wav, tmp_path, tmp_root, mocks, capsys):
+    assert cli.main([str(wav), "--bpm", "100"]) == 0
+    captured = capsys.readouterr()
+    assert captured.out.splitlines()[0].startswith("# BPM: 100（指定） /")
+    assert "手動指定" in captured.err
+    assert mocks["bpm"] == 0
+    mid = tmp_path / "o.mid"
+    assert cli.main([str(wav), "--bpm", "100", "-o", str(mid), "-q"]) == 0
+    assert mocks["bpm"] == 0 and mocks["export_bpm"] == 100.0
+    assert mid.read_bytes().startswith(b"MThd")
+
+
+def test_manual_bpm_with_start_end_grid_and_time_signature(wav, tmp_path, tmp_root, mocks, capsys):
+    argv = [str(wav), "--bpm", "90", "--start", "0", "--end", "0.05", "--grid", "12", "--time-signature", "6/8", "-q"]
+    assert cli.main(argv) == 0
+    first = capsys.readouterr().out.splitlines()[0]
+    assert first.startswith("# BPM: 90（指定） /") and "拍子: 6/8" in first
+    assert mocks["bpm"] == 0 and mocks["export_bpm"] == 90.0
 
 
 # --- 処理結果の要約（標準エラー） ---

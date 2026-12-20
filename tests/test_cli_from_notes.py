@@ -33,7 +33,8 @@ def test_from_notes_matches_normal_run(notes_csv, tmp_path, forbidden):
     out = tmp_path / "out.txt"
     assert cli.main(["--from-notes", str(notes_csv), "--bpm", "100", "-o", str(out), "-q"]) == 0
     expected = cli.to_text_tab(
-        *_fingering(), bpm=100.0, offset=0.0, beat_times=[], beats_per_bar=4, beat_unit=4, bpm_auto=False
+        *_fingering(), bpm=100.0, offset=0.0, beat_times=[], beats_per_bar=4, beat_unit=4, bpm_auto=False,
+        bpm_manual=True,
     )
     assert out.read_text(encoding="utf-8") == expected
 
