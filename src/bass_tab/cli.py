@@ -30,6 +30,7 @@ from .export import DEFAULT_GRID, GRIDS, check_time_signature_grid, note_bar_num
 from .fingering import assign_fingering, find_hard_passages
 from .models import DEFAULT_MAX_FRET, STANDARD_TUNING, STRING_COUNT_PRESETS, TUNING_PRESETS, parse_tuning, string_names_for
 from .octave_fix import fix_isolated_octave_jumps
+from .preview import to_wav_bytes
 from .separate import SeparationError, separated_bass
 from .tempo import MAX_BPM, MIN_BPM, check_tempo, detect_tempo, format_tempo_warning, is_valid_bpm
 from .transcribe import (
@@ -407,6 +408,11 @@ def build_parser() -> argparse.ArgumentParser:
     )
     parser.add_argument("--force", action="store_true", help="既存の出力ファイルを上書きする")
     parser.add_argument(
+        "--preview",
+        metavar="PATH",
+        help="検出したノートを単純な音で鳴らした確認用WAV（モノラル）を書き出す。元の曲と聴き比べて、音の誤りに気づくために使う",
+    )
+    parser.add_argument(
         "--debug-dir",
         help="途中経過（bass.wav・ノートCSV・MIDI・summary.txt）を保存するディレクトリ。省略時は何も保存しない",
     )
@@ -618,11 +624,13 @@ class _Inputs:
     debug_dir: Path | None
     notes_from_csv: list | None
     work_input: str
+    preview_path: Path | None = None
 
 
 def _validate_inputs(args, config: PipelineConfig, stack: contextlib.ExitStack) -> _Inputs:
     """入力・出力・デバッグ先・BPM・区間指定を検証する。不正なら _Exit。"""
     output_path = None
+    preview_path = None
     debug_dir = None
     try:
         if args.from_notes:
@@ -634,6 +642,10 @@ def _validate_inputs(args, config: PipelineConfig, stack: contextlib.ExitStack) 
     try:
         if args.output:
             output_path = validate_output_path(args.output, input_path=input_path, force=args.force)
+        if args.preview:
+            preview_path = validate_output_path(args.preview, input_path=input_path, force=args.force)
+            if output_path is not None and preview_path == output_path:
+                raise InputValidationError(f"--preview が --output と同じパスです: {preview_path}")
         if args.debug_dir:
             debug_dir = validate_debug_dir(args.debug_dir, input_path=input_path, force=args.force)
         if output_path is not None and debug_dir is not None:
@@ -660,7 +672,7 @@ def _validate_inputs(args, config: PipelineConfig, stack: contextlib.ExitStack) 
             work_input = str(stack.enter_context(trimmed_wav(input_path, args.start, args.end)))
         except InputValidationError as e:
             raise _fail(f"--start / --end が不正です: {e}") from None
-    return _Inputs(input_path, output_path, debug_dir, notes_from_csv, work_input)
+    return _Inputs(input_path, output_path, debug_dir, notes_from_csv, work_input, preview_path)
 
 
 def run_pipeline(
@@ -889,8 +901,21 @@ def _run(argv: list[str] | None, stack: contextlib.ExitStack) -> int:
         inputs = _validate_inputs(args, config, stack)
         progress(PROGRESS_VALIDATE_DONE)
         res = run_pipeline(inputs.work_input, inputs.notes_from_csv, config, inputs.debug_dir)
+        preview_wav = None
+        if inputs.preview_path is not None:
+            try:
+                preview_wav = to_wav_bytes(res.notes)
+            except ValueError as e:
+                raise _fail(f"確認用WAVの作成に失敗しました: {e}", EXIT_PROCESSING_FAILED) from None
         progress(PROGRESS_OUTPUT_START)
         _write_output(res.output, inputs, args)
+        if preview_wav is not None:
+            try:
+                write_output_atomic(inputs.preview_path, preview_wav, input_path=inputs.input_path, force=args.force)
+            except InputValidationError as e:
+                raise _fail(str(e), EXIT_OUTPUT_DEST) from None
+            except OSError as e:
+                raise _fail(f"確認用WAVを書き込めません: {e}", EXIT_OUTPUT_DEST) from None
         progress(PROGRESS_OUTPUT_DONE)
         _report(res, config)
     except _Exit as e:
