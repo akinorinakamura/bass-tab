@@ -1,7 +1,8 @@
 """コマンドラインの入口。検証 → 分離 → 音程検出 → 割り当て → TAB出力 をつなぐ。"""
 import argparse
 import contextlib
-from dataclasses import dataclass, field
+import copy
+from dataclasses import dataclass, field, replace
 from pathlib import Path
 import math
 import os
@@ -51,6 +52,8 @@ from .transcribe import (
     transcribe,
     transpose_notes,
 )
+
+BATCH_FORMATS = ("txt", "mid")
 
 MIN_WIDTH = 20  # --width の下限。1小節がこれより長いときは、小節を単独の行にして出す（to_text_tab の挙動）
 DEFAULT_WIDTH = 80
@@ -431,7 +434,11 @@ class PipelineResult:
 
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(prog="bass-tab", description="WAV からベースのTAB譜を作る")
-    parser.add_argument("input", nargs="?", help="入力の音源ファイル（WAV / FLAC / OGG）")
+    parser.add_argument(
+        "input",
+        nargs="*",
+        help="入力の音源ファイル（WAV / FLAC / OGG）。複数指定すると、-o に指定したディレクトリへ入力ごとに書き出す",
+    )
     parser.add_argument(
         "--from-notes",
         metavar="PATH",
@@ -440,7 +447,14 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument(
         "--output",
         "-o",
-        help="出力ファイルのパス（省略時は標準出力）。拡張子が .mid / .midi ならTABではなくMIDIを書く",
+        help="出力ファイルのパス（省略時は標準出力）。拡張子が .mid / .midi ならTABではなくMIDIを書く。"
+        "入力を複数指定したときは、存在する出力ディレクトリ（必須）",
+    )
+    parser.add_argument(
+        "--format",
+        choices=BATCH_FORMATS,
+        default="txt",
+        help="入力を複数指定したときの出力形式（既定: %(default)s。txt は 入力名.txt、mid は 入力名.mid）",
     )
     parser.add_argument("--force", action="store_true", help="既存の出力ファイルを上書きする")
     parser.add_argument(
@@ -963,6 +977,82 @@ def _report(res: PipelineResult, config: PipelineConfig) -> None:
     )
 
 
+def _process_one(args, config: PipelineConfig, stack: contextlib.ExitStack) -> None:
+    """1曲分の処理（検証 → パイプライン → 出力 → 要約）。失敗時は _Exit。"""
+    progress = _make_progress(config.quiet)
+    progress(PROGRESS_VALIDATE_START)
+    inputs = _validate_inputs(args, config, stack)
+    progress(PROGRESS_VALIDATE_DONE)
+    res = run_pipeline(inputs.work_input, inputs.notes_from_csv, config, inputs.debug_dir, inputs.stem_meta)
+    preview_wav = None
+    if inputs.preview_path is not None:
+        try:
+            preview_wav = to_wav_bytes(res.notes)
+        except ValueError as e:
+            raise _fail(f"確認用WAVの作成に失敗しました: {e}", EXIT_PROCESSING_FAILED) from None
+    progress(PROGRESS_OUTPUT_START)
+    _write_output(res.output, inputs, args)
+    if preview_wav is not None:
+        try:
+            write_output_atomic(inputs.preview_path, preview_wav, input_path=inputs.input_path, force=args.force)
+        except InputValidationError as e:
+            raise _fail(str(e), EXIT_OUTPUT_DEST) from None
+        except OSError as e:
+            raise _fail(f"確認用WAVを書き込めません: {e}", EXIT_OUTPUT_DEST) from None
+    progress(PROGRESS_OUTPUT_DONE)
+    _report(res, config)
+
+
+def _plan_batch(args) -> list[tuple[str, Path]]:
+    """複数入力の (入力, 出力パス) を決める。処理前に検証し、不正なら _Exit。"""
+    if args.debug_dir:
+        raise _fail("入力を複数指定したときは --debug-dir は使えません（1曲ずつ指定してください）")
+    if args.preview:
+        raise _fail("入力を複数指定したときは --preview は使えません（1曲ずつ指定してください）")
+    if not args.output:
+        raise _fail("入力を複数指定したときは、-o に出力ディレクトリを指定してください")
+    out_dir = Path(args.output)
+    if not out_dir.is_dir():
+        raise _fail(f"出力先がディレクトリではないか、存在しません: {out_dir}", EXIT_OUTPUT_DEST)
+    suffix = ".mid" if args.format == "mid" else ".txt"
+    plan: list[tuple[str, Path]] = []
+    seen: dict[str, str] = {}
+    for item in args.input:
+        name = Path(item).stem + suffix
+        if name in seen:
+            raise _fail(f"出力ファイル名が衝突します: {name}（{seen[name]} と {item}）", EXIT_OUTPUT_DEST)
+        seen[name] = item
+        plan.append((item, out_dir / name))
+    return plan
+
+
+def _run_batch(args, config: PipelineConfig) -> int:
+    plan = _plan_batch(args)
+    config = replace(config, midi_output=args.format == "mid")
+    succeeded = 0
+    failed: list[str] = []
+    for item, out_path in plan:
+        print(f"== {item} ==", file=sys.stderr)
+        one = copy.copy(args)
+        one.input = item
+        one.output = str(out_path)
+        try:
+            # 区間切り出しの一時ファイルは、1曲ごとに削除する
+            with contextlib.ExitStack() as stack:
+                _process_one(one, config, stack)
+            succeeded += 1
+        except _Exit as e:
+            failed.append(item)
+            print(f"失敗: {item}（終了コード {e.code}）。残りの曲を続けます", file=sys.stderr)
+        except Exception as e:
+            failed.append(item)
+            print(f"失敗: {item}（予期しない問題: {e}）。残りの曲を続けます", file=sys.stderr)
+    print(f"まとめ: 成功 {succeeded} 件、失敗 {len(failed)} 件", file=sys.stderr)
+    for item in failed:
+        print(f"  失敗: {item}", file=sys.stderr)
+    return EXIT_PROCESSING_FAILED if failed else 0
+
+
 def _run(argv: list[str] | None, stack: contextlib.ExitStack) -> int:
     parser = build_parser()
     args = parser.parse_args(argv)
@@ -970,29 +1060,14 @@ def _run(argv: list[str] | None, stack: contextlib.ExitStack) -> int:
         parser.print_help()
         return 0
     try:
+        if len(args.input) > 1:
+            if args.from_notes:
+                raise _fail("input と --from-notes は同時に指定できません")
+            config = _build_config(args)
+            return _run_batch(args, config)
+        args.input = args.input[0] if args.input else None
         config = _build_config(args)
-        progress = _make_progress(config.quiet)
-        progress(PROGRESS_VALIDATE_START)
-        inputs = _validate_inputs(args, config, stack)
-        progress(PROGRESS_VALIDATE_DONE)
-        res = run_pipeline(inputs.work_input, inputs.notes_from_csv, config, inputs.debug_dir, inputs.stem_meta)
-        preview_wav = None
-        if inputs.preview_path is not None:
-            try:
-                preview_wav = to_wav_bytes(res.notes)
-            except ValueError as e:
-                raise _fail(f"確認用WAVの作成に失敗しました: {e}", EXIT_PROCESSING_FAILED) from None
-        progress(PROGRESS_OUTPUT_START)
-        _write_output(res.output, inputs, args)
-        if preview_wav is not None:
-            try:
-                write_output_atomic(inputs.preview_path, preview_wav, input_path=inputs.input_path, force=args.force)
-            except InputValidationError as e:
-                raise _fail(str(e), EXIT_OUTPUT_DEST) from None
-            except OSError as e:
-                raise _fail(f"確認用WAVを書き込めません: {e}", EXIT_OUTPUT_DEST) from None
-        progress(PROGRESS_OUTPUT_DONE)
-        _report(res, config)
+        _process_one(args, config, stack)
     except _Exit as e:
         return e.code
     return 0
