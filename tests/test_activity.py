@@ -49,6 +49,32 @@ def test_drop_notes_in_silence():
     assert kept == notes[1:]  # 終了時刻ちょうどで始まるノートは残る
 
 
+def test_drop_boundaries_start_inclusive_end_exclusive():
+    regions = [(1.0, 2.0), (3.0, 4.0)]
+    notes = [Note(t, 0.1, 33) for t in (0.99, 1.0, 1.99, 2.0, 3.0, 4.0)]
+    kept = drop_notes_in_silence(notes, regions)
+    assert [n.start for n in kept] == [0.99, 2.0, 4.0]
+
+
+def test_drop_handles_unsorted_and_overlapping_regions():
+    regions = [(3.0, 5.0), (0.0, 2.0), (1.0, 3.5), (6.0, 6.0)]
+    notes = [Note(t, 0.1, 33) for t in (0.5, 2.5, 4.9, 5.0, 6.0)]
+    kept = drop_notes_in_silence(notes, regions)
+    assert [n.start for n in kept] == [5.0, 6.0]
+    assert drop_notes_in_silence(notes, []) == notes
+
+
+def test_drop_is_fast_for_large_inputs():
+    import time
+
+    regions = [(i * 10.0, i * 10.0 + 5.0) for i in range(10_000)]
+    notes = [Note(i * 1.0, 0.1, 33) for i in range(100_000)]
+    t0 = time.perf_counter()
+    kept = drop_notes_in_silence(notes, regions)
+    assert time.perf_counter() - t0 < 1.0
+    assert len(kept) == 50_000
+
+
 def test_synthetic_noise_then_bass(tmp_path):
     pytest.importorskip("librosa")
     bass = make_bass_wav(tmp_path / "b.wav", bpm=120.0, sample_rate=22050)
