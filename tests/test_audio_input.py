@@ -319,3 +319,42 @@ def test_write_output_atomic_force_keeps_existing_mode(tmp_path):
     write_output_atomic(out, "y", force=True)
     assert out.read_text() == "y"
     assert (out.stat().st_mode & 0o777) == 0o664
+
+
+def _riff(chunks: bytes) -> bytes:
+    return b"RIFF" + struct.pack("<I", 4 + len(chunks)) + b"WAVE" + chunks
+
+
+def _fmt_chunk() -> bytes:
+    fmt = struct.pack("<HHIIHH", 1, 1, 8000, 16000, 2, 16)
+    return b"fmt " + struct.pack("<I", len(fmt)) + fmt
+
+
+def test_wav_with_large_chunk_before_fmt_accepted(tmp_path):
+    big = b"\x00" * (200 * 1024)
+    data = b"data" + struct.pack("<I", 2) + b"\x00\x00"
+    p = tmp_path / "big.wav"
+    p.write_bytes(_riff(b"LIST" + struct.pack("<I", len(big)) + big + _fmt_chunk() + data))
+    assert validate_audio_path(p) == p.resolve()
+
+
+def test_wav_without_fmt_rejected(tmp_path):
+    p = tmp_path / "nofmt.wav"
+    p.write_bytes(_riff(b"data" + struct.pack("<I", 2) + b"\x00\x00"))
+    with pytest.raises(InputValidationError):
+        validate_audio_path(p)
+
+
+def test_wav_chunk_size_beyond_file_rejected(tmp_path):
+    p = tmp_path / "huge.wav"
+    p.write_bytes(_riff(b"LIST" + struct.pack("<I", 0xFFFFFFF0) + b"\x00" * 16 + _fmt_chunk()))
+    with pytest.raises(InputValidationError):
+        validate_audio_path(p)
+
+
+def test_wav_many_chunks_scan_is_bounded(tmp_path):
+    junk = (b"JUNK" + struct.pack("<I", 0)) * 5000
+    p = tmp_path / "many.wav"
+    p.write_bytes(_riff(junk + _fmt_chunk()))
+    with pytest.raises(InputValidationError):
+        validate_audio_path(p)
