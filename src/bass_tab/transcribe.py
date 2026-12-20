@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import importlib
 import os
+from bisect import bisect_right
 from collections.abc import Callable, Iterable
 from dataclasses import dataclass, replace
 from typing import NamedTuple
@@ -114,6 +115,25 @@ def _overlaps(a: RawNote, b: RawNote) -> bool:
     return a.start < b.end - _EPS and b.start < a.end - _EPS
 
 
+def _find_harmonics(items: list[RawNote], octave_ratio: float) -> set[int]:
+    """倍音とみなして捨てる音の添字。start 順に走査し、時間が重なりうる音だけを比べる。"""
+    order = sorted(range(len(items)), key=lambda i: items[i].start)
+    harmonic: set[int] = set()
+    active: list[int] = []  # 現在の開始時刻より後まで続いている音
+    for j in order:
+        b = items[j]
+        active = [i for i in active if items[i].end - _EPS > b.start]
+        for i in active:
+            a = items[i]
+            if not _overlaps(a, b):
+                continue
+            for hi_i, hi, lo in ((i, a, b), (j, b, a)):
+                if hi.midi - lo.midi in (12, 24) and lo.amplitude >= hi.amplitude * octave_ratio:
+                    harmonic.add(hi_i)
+        active.append(j)
+    return harmonic
+
+
 def to_monophonic(
     notes: Iterable[RawNote],
     octave_ratio: float = OCTAVE_AMPLITUDE_RATIO,
@@ -126,24 +146,36 @@ def to_monophonic(
     結果は start 昇順。
     """
     items = list(notes)
-    harmonic = set()
-    for i, hi in enumerate(items):
-        for lo in items:
-            if (
-                hi.midi - lo.midi in (12, 24)
-                and lo.amplitude >= hi.amplitude * octave_ratio
-                and _overlaps(hi, lo)
-            ):
-                harmonic.add(i)
-                break
+    harmonic = _find_harmonics(items, octave_ratio)
     candidates = [n for i, n in enumerate(items) if i not in harmonic]
     candidates.sort(
         key=lambda n: (-int(n.amplitude / SAME_STRENGTH_STEP + _EPS), n.midi, n.start)
     )
+    # 採用済みは互いに重ならないので start 順なら end も順になる。二分探索で近傍だけ調べる
     chosen: list[RawNote] = []
+    starts: list[float] = []
     for n in candidates:
-        if not any(_overlaps(n, c) for c in chosen):
-            chosen.append(n)
+        pos = bisect_right(starts, n.start)
+        clash = False
+        j = pos - 1
+        while j >= 0:  # start が n 以前のもの：end が n の開始より前になったら打ち切る
+            c = chosen[j]
+            if _overlaps(n, c):
+                clash = True
+                break
+            if c.end - _EPS <= n.start:
+                break
+            j -= 1
+        if not clash:
+            j = pos
+            while j < len(chosen) and chosen[j].start < n.end - _EPS:
+                if _overlaps(n, chosen[j]):
+                    clash = True
+                    break
+                j += 1
+        if not clash:
+            chosen.insert(pos, n)
+            starts.insert(pos, n.start)
     return sorted(chosen, key=lambda n: (n.start, n.midi))
 
 
