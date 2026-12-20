@@ -511,3 +511,4 @@
 {"kind": "merge", "pr": 213, "title": "[agent] #210 [指摘] 無音除去がノート数×区間数の二重ループ", "run": "https://github.com/akinorinakamura/bass-tab/actions/runs/50627975635", "ts": "2026-12-20T12:58:01Z"}
 {"kind": "usage", "role": "developer", "cost": 0.0599637, "tokens": 12208, "turns": 4, "ok": true, "limit_hit": false, "subtype": "success", "ref": "issue#210", "run": "https://github.com/akinorinakamura/bass-tab/actions/runs/50627975635", "ts": "2026-12-20T12:58:13Z"}
 {"kind": "usage", "role": "proposer", "cost": 0.0717911, "tokens": 14245, "turns": 2, "ok": true, "limit_hit": false, "subtype": "success", "ref": "propose", "run": "https://github.com/akinorinakamura/bass-tab/actions/runs/50628192390", "ts": "2026-12-20T12:59:14Z"}
+{"kind": "auto_approve", "issue": 214, "run": "https://github.com/akinorinakamura/bass-tab/actions/runs/50628192390", "ts": "2026-12-20T12:59:19Z"}
