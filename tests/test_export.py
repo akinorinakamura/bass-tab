@@ -630,3 +630,24 @@ def test_format_hard_passages_uses_tab_bars():
     beats = [0.6 * i for i in range(60)]
     msg = format_hard_passages([HardPassage(start=4.9, kind="shift", amount=8)], 120, 0.0, 4, 4, beats, 16)
     assert "小節の目安: 3）" in msg  # ビート間隔 0.6秒 → 2.4秒/小節 → 4.9秒は3小節目
+
+
+# --- 休符・持続・連打の表記（ゴールデン） ---
+from tests.fixtures import golden_tab  # noqa: E402
+
+
+def test_golden_text_tab_4_4():
+    out = to_text_tab(golden_tab.NOTES_4_4, bpm=120, show_duration=True)
+    assert out == golden_tab.TAB_4_4
+
+
+def test_golden_text_tab_3_4():
+    out = to_text_tab(golden_tab.NOTES_3_4, bpm=120, beats_per_bar=3, show_duration=True)
+    assert out == golden_tab.TAB_3_4
+
+
+def test_golden_text_tab_is_deterministic():
+    kw = dict(bpm=120, show_duration=True)
+    assert to_text_tab(golden_tab.NOTES_4_4, **kw) == to_text_tab(golden_tab.NOTES_4_4, **kw)
+    kw3 = dict(bpm=120, beats_per_bar=3, show_duration=True)
+    assert to_text_tab(golden_tab.NOTES_3_4, **kw3) == to_text_tab(golden_tab.NOTES_3_4, **kw3)
