@@ -454,3 +454,4 @@
 {"kind": "merge", "pr": 193, "title": "[agent] #175 [提案] 処理に失敗した理由ごとの終了コード", "run": "https://github.com/akinorinakamura/bass-tab/actions/runs/50590676067", "ts": "2026-12-20T06:25:44Z"}
 {"kind": "usage", "role": "developer", "cost": 0.1354749, "tokens": 25896, "turns": 7, "ok": true, "limit_hit": false, "subtype": "success", "ref": "issue#176", "run": "https://github.com/akinorinakamura/bass-tab/actions/runs/50623976596", "ts": "2026-12-20T12:18:18Z"}
 {"kind": "usage", "role": "reviewer", "cost": 0.0811336, "tokens": 17282, "turns": 2, "ok": true, "limit_hit": false, "subtype": "success", "ref": "issue#176", "run": "https://github.com/akinorinakamura/bass-tab/actions/runs/50623976596", "ts": "2026-12-20T12:18:37Z"}
+{"kind": "merge", "pr": 194, "title": "[agent] #176 [指摘] WAVヘッダ検査が先頭64KBに限られる", "run": "https://github.com/akinorinakamura/bass-tab/actions/runs/50623976596", "ts": "2026-12-20T12:18:55Z"}
