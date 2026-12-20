@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import csv
+import heapq
 import importlib
 import math
 import shutil
@@ -100,14 +101,14 @@ def format_summary(
 
 
 def count_overlapping_pairs(notes: Sequence[Note]) -> int:
-    """時間が重なるノートの組の数。"""
-    ordered = sorted(notes, key=lambda n: n.start)
+    """時間が重なるノートの組の数（O(n log n)）。端点が接するだけなら重ならない。"""
+    ends: list[float] = []  # いま鳴っているノートの終了時刻（最小ヒープ）
     count = 0
-    for i, a in enumerate(ordered):
-        for b in ordered[i + 1 :]:
-            if b.start >= a.start + a.duration:
-                break
-            count += 1
+    for n in sorted(notes, key=lambda n: n.start):
+        while ends and ends[0] <= n.start:
+            heapq.heappop(ends)
+        count += len(ends)
+        heapq.heappush(ends, n.start + n.duration)
     return count
 
 
