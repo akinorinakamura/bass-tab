@@ -149,6 +149,22 @@ def note_bar_numbers(
     return [(step(t) + shift) // steps_per_bar + 1 for t in starts]
 
 
+def count_leading_empty_bars(
+    starts: list[float],
+    bpm: float,
+    beats_per_bar: int = 4,
+    beat_unit: int = 4,
+    offset: float = 0.0,
+    beat_times: list[float] | None = None,
+    grid: int = DEFAULT_GRID,
+) -> int:
+    """TAB の先頭にある、ノートのない小節の数（純粋関数。ノートが0件なら 0）。"""
+    if not starts:
+        return 0
+    bars = note_bar_numbers(starts, bpm, beats_per_bar, beat_unit, offset, beat_times, grid)
+    return min(bars) - 1
+
+
 def format_header(
     bpm: float,
     beats_per_bar: int = 4,
@@ -191,6 +207,7 @@ def to_text_tab(
     grid: int = DEFAULT_GRID,
     transpose: int = 0,
     bpm_manual: bool = False,
+    trim_bars: int = 0,
 ) -> str:
     """割り当て結果を ASCII TAB（高い弦から順）に変換する。先頭に「#」のヘッダ行（BPM・拍子・調弦）を付ける。
 
@@ -204,6 +221,7 @@ def to_text_tab(
     ``show_duration`` が True のとき、2列以上の長さの音の後ろに「=」を付ける
     （同じ弦の次の音の手前まで。False なら従来と同じ出力）。
     ``grid`` は量子化の細かさ（全音符の分割数。8・12・16。既定 16）。
+    ``trim_bars`` は先頭から取り除く空小節の数（0 なら従来どおり。ノートがある小節までを上限に丸める）。
     音のない拍の頭の列は、先頭の「-」が「.」になる（6/8 などの複合拍子は付点4分ごと）。
     """
     _validate(bpm, beats_per_bar, beat_unit, max_width, grid)
@@ -227,6 +245,10 @@ def to_text_tab(
     shift = _negative_shift([s for s, _ in placed], steps_per_bar)
     if shift:
         placed = [(s + shift, a) for s, a in placed]
+
+    if trim_bars > 0 and placed:
+        trim_bars = min(trim_bars, min(s for s, _ in placed) // steps_per_bar)
+        placed = [(s - trim_bars * steps_per_bar, a) for s, a in placed]
 
     # 同じ(弦, 位置)に量子化された音は先の1音だけ残し、残りは黙って消さず割当不可欄に回す
     occupied: set[tuple[int, int]] = set()

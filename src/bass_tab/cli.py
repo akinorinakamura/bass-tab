@@ -34,7 +34,15 @@ from .debug_output import (
     write_debug_files,
 )
 from .notes_io import read_notes_json
-from .export import DEFAULT_GRID, GRIDS, check_time_signature_grid, note_bar_numbers, to_midi_bytes, to_text_tab
+from .export import (
+    DEFAULT_GRID,
+    GRIDS,
+    check_time_signature_grid,
+    count_leading_empty_bars,
+    note_bar_numbers,
+    to_midi_bytes,
+    to_text_tab,
+)
 from .fingering import assign_fingering, find_hard_passages
 from .models import DEFAULT_MAX_FRET, STANDARD_TUNING, STRING_COUNT_PRESETS, TUNING_PRESETS, parse_tuning, string_names_for
 from .octave_fix import fix_isolated_octave_jumps
@@ -229,13 +237,18 @@ def format_hard_passages(
     beat_times: list[float] | None = None,
     grid: int = DEFAULT_GRID,
     all_starts: list[float] | None = None,
+    trimmed_bars: int = 0,
 ) -> str:
-    """弾きにくい箇所の警告文を作る。該当なしなら空文字。小節番号は TAB 本体と同じ量子化で求める。"""
+    """弾きにくい箇所の警告文を作る。該当なしなら空文字。小節番号は TAB 本体と同じ量子化で求める。
+
+    ``trimmed_bars`` は --trim で先頭から除いた小節数（TAB の小節番号に合わせて引く）。
+    """
     if not passages:
         return ""
     bars = sorted(
         set(
-            note_bar_numbers(
+            n - trimmed_bars
+            for n in note_bar_numbers(
                 [p.start for p in passages], bpm, beats_per_bar, beat_unit, offset, beat_times, grid, all_starts
             )
         )
@@ -409,6 +422,7 @@ class PipelineConfig:
     transpose: int = 0
     fold_octave: bool = False
     no_separate: bool = False
+    trim: bool = False  # True のとき、最初のノートより前の空小節をTABから除く
     reuse_stem: bool = False  # --debug-dir の保存済みベース音源を、元の音源が同じときだけ再利用する
     max_size: int = DEFAULT_MAX_SIZE_BYTES
     midi_output: bool = False  # True のとき、TAB の代わりに MIDI バイト列を作る
@@ -430,6 +444,7 @@ class PipelineResult:
     silent_regions: list = field(default_factory=list)
     timings: dict = field(default_factory=dict)
     stem_reused: bool = False
+    trimmed_bars: int = 0  # --trim で除いた先頭の空小節の数
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -559,6 +574,12 @@ def build_parser() -> argparse.ArgumentParser:
         help="処理を終える位置（秒）。省略時は曲の末尾",
     )
     parser.add_argument(
+        "--trim",
+        action="store_true",
+        help="最初のノートが入る小節の前にある空小節をTABから除き、先頭から詰める（テキストTABのみ。MIDIは変えない）。"
+        "BPMは変わらず、小節番号は詰めた後の番号になる。除いた小節数は要約に出す",
+    )
+    parser.add_argument(
         "--no-separate",
         action="store_true",
         help="音源分離を行わず、入力WAVをベース単体のものとして扱う（ベース単体のWAV用。"
@@ -680,6 +701,7 @@ def _build_config(args) -> PipelineConfig:
         transpose=args.transpose,
         fold_octave=args.fold_octave,
         no_separate=args.no_separate,
+        trim=args.trim,
         reuse_stem=args.reuse_stem,
         max_size=int(args.max_size_mb * 1024 * 1024),
         midi_output=bool(args.output) and Path(args.output).suffix.lower() in (".mid", ".midi"),
@@ -847,6 +869,17 @@ def run_pipeline(
             export_kwargs["string_names"] = string_names_for(tuning)
             export_kwargs["tuning"] = tuning
         result = assign_fingering(notes, **tuning_kwargs)
+        trimmed_bars = 0
+        if config.trim and not config.midi_output:
+            trimmed_bars = count_leading_empty_bars(
+                [a.note.start for a in result.assignments],
+                bpm,
+                config.beats_per_bar,
+                config.beat_unit,
+                offset,
+                beats,
+                config.grid,
+            )
         output = to_text_tab(
             result.assignments,
             result.unplayable,
@@ -860,6 +893,7 @@ def run_pipeline(
             grid=config.grid,
             transpose=config.transpose,
             max_width=config.width,
+            trim_bars=trimmed_bars,
             **export_kwargs,
         )
         if config.midi_output:
@@ -907,6 +941,7 @@ def run_pipeline(
         silent_regions=silent_regions,
         timings=timings,
         stem_reused=bool(reused),
+        trimmed_bars=trimmed_bars,
     )
 
 
@@ -949,6 +984,7 @@ def _report(res: PipelineResult, config: PipelineConfig) -> None:
         res.beats,
         config.grid,
         [a.note.start for a in assignments],
+        res.trimmed_bars,
     )
     if hard_message:
         print(hard_message, file=sys.stderr)  # 警告なので quiet でも出す
@@ -975,6 +1011,8 @@ def _report(res: PipelineResult, config: PipelineConfig) -> None:
         ),
         file=sys.stderr,
     )
+    if config.trim and not config.midi_output:
+        print(f"トリム: 先頭の空小節 {res.trimmed_bars} 小節を除きました", file=sys.stderr)
 
 
 def _process_one(args, config: PipelineConfig, stack: contextlib.ExitStack) -> None:
