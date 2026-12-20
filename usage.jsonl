@@ -480,3 +480,4 @@
 {"kind": "usage", "role": "reviewer", "cost": 0.1105408, "tokens": 22280, "turns": 3, "ok": true, "limit_hit": false, "subtype": "success", "ref": "issue#190", "run": "https://github.com/akinorinakamura/bass-tab/actions/runs/50625816128", "ts": "2026-12-20T12:37:50Z"}
 {"kind": "merge", "pr": 201, "title": "[agent] #190 [提案] ノート列をJSONで入出力し形式を固定", "run": "https://github.com/akinorinakamura/bass-tab/actions/runs/50625816128", "ts": "2026-12-20T12:38:04Z"}
 {"kind": "usage", "role": "proposer", "cost": 0.12369759999999999, "tokens": 22177, "turns": 5, "ok": true, "limit_hit": false, "subtype": "success", "ref": "propose", "run": "https://github.com/akinorinakamura/bass-tab/actions/runs/50626186083", "ts": "2026-12-20T12:39:31Z"}
+{"kind": "auto_approve", "issue": 202, "run": "https://github.com/akinorinakamura/bass-tab/actions/runs/50626186083", "ts": "2026-12-20T12:39:36Z"}
