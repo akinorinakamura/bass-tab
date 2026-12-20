@@ -306,28 +306,54 @@ def to_text_tab(
 
     # 小節単位で折り返し（先頭の "X|" 分の幅を含める）
     prefix = max(len(s) for s in names) + 1
-    lines_of_bars: list[list[int]] = []
-    cur: list[int] = []
-    width = prefix
+    # 1小節だけで幅を超える場合は、列の途中で分割し、続きがある断片の末尾を「>」にする
+    # （幅が狭すぎて1列も入らない場合のみ、1列を最低単位として幅を超える）
+    # 各断片は (小節番号の表示, 弦ごとの文字列)
+    Piece = tuple[str, list[str]]
+    pieces_of_bars: list[list[Piece]] = []
+    max_cols = max((max_width - prefix - 1) // cell, 1)
     for i, bt in enumerate(bar_texts):
-        w = len(bt[0])
-        if cur and width + w > max_width:
-            lines_of_bars.append(cur)
+        if len(bt[0]) + prefix <= max_width or steps_per_bar <= max_cols:
+            pieces_of_bars.append([(str(i + 1), bt)])
+            continue
+        chunks: list[Piece] = []
+        for c0 in range(0, steps_per_bar, max_cols):
+            c1 = min(c0 + max_cols, steps_per_bar)
+            last = c1 == steps_per_bar
+            texts = ["".join(cells[i][s][c0:c1]) + ("|" if last else ">") for s in range(len(names))]
+            chunks.append((str(i + 1) if c0 == 0 else "", texts))
+        pieces_of_bars.append(chunks)
+
+    lines_of_pieces: list[list[Piece]] = []
+    cur: list[Piece] = []
+    width = prefix
+    for pieces in pieces_of_bars:
+        if len(pieces) > 1:
+            # 分割する小節は、前の行を閉じて断片ごとに1行を使う
+            if cur:
+                lines_of_pieces.append(cur)
+            lines_of_pieces.extend([p] for p in pieces)
             cur, width = [], prefix
-        cur.append(i)
+            continue
+        w = len(pieces[0][1][0])
+        if cur and width + w > max_width:
+            lines_of_pieces.append(cur)
+            cur, width = [], prefix
+        cur.append(pieces[0])
         width += w
-    lines_of_bars.append(cur)
+    if cur or not lines_of_pieces:
+        lines_of_pieces.append(cur)
 
     out: list[str] = [format_header(bpm, beats_per_bar, beat_unit, tuning, bpm_auto, transpose, bpm_manual)]
-    for group in lines_of_bars:
+    for group in lines_of_pieces:
         # 小節番号行（1始まり）。各小節の先頭の列の上に置く。次の番号と重ならないよう小節幅に収める
         number_line = " " * prefix
-        for b in group:
-            w = len(bar_texts[b][0])
-            number_line += str(b + 1)[: w - 1].ljust(w)
+        for label, texts in group:
+            w = len(texts[0])
+            number_line += label[: w - 1].ljust(w)
         out.append(number_line.rstrip())
         for s in range(len(names)):
-            out.append(names[s].ljust(prefix - 1) + "|" + "".join(bar_texts[b][s] for b in group))
+            out.append(names[s].ljust(prefix - 1) + "|" + "".join(texts[s] for _, texts in group))
         out.append("")
 
     if skipped:
