@@ -500,3 +500,4 @@
 {"kind": "refill", "mode": "audit", "created": 3, "run": "https://github.com/akinorinakamura/bass-tab/actions/runs/50627226026", "ts": "2026-12-20T12:50:16Z"}
 {"kind": "usage", "role": "developer", "cost": 0.0899356, "tokens": 15961, "turns": 7, "ok": true, "limit_hit": false, "subtype": "success", "ref": "issue#208", "run": "https://github.com/akinorinakamura/bass-tab/actions/runs/50627421896", "ts": "2026-12-20T12:52:09Z"}
 {"kind": "usage", "role": "reviewer", "cost": 0.0831471, "tokens": 16645, "turns": 3, "ok": true, "limit_hit": false, "subtype": "success", "ref": "issue#208", "run": "https://github.com/akinorinakamura/bass-tab/actions/runs/50627421896", "ts": "2026-12-20T12:52:37Z"}
+{"kind": "merge", "pr": 211, "title": "[agent] #208 [指摘] プレビュー合成が長いノートで膨大な計算になる", "run": "https://github.com/akinorinakamura/bass-tab/actions/runs/50627421896", "ts": "2026-12-20T12:52:52Z"}
