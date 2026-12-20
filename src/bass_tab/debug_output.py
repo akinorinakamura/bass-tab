@@ -11,7 +11,7 @@ from collections.abc import Sequence
 from pathlib import Path
 
 from .audio_input import DEBUG_FILE_NAMES, InputValidationError
-from .models import Note
+from .models import STANDARD_TUNING, Note
 from .transcribe import RawNote
 
 _NAMES = ("C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B")
@@ -267,11 +267,19 @@ def write_debug_files(
     unplayable_count: int,
     silent_regions: Sequence[tuple[float, float]] = (),
     timings: dict[str, float] | None = None,
+    beats_per_bar: int = 4,
+    beat_unit: int = 4,
+    tuning: tuple[int, ...] = STANDARD_TUNING,
 ) -> None:
     """debug_dir（検証済み）に途中経過を保存する。"""
+    from .notes_io import NotesDocument, write_notes_json  # 循環importを避けるため遅延import
+
     _prepare_debug_dir(debug_dir)
     write_notes_raw(debug_dir / "notes_raw.csv", raw)
     write_notes_clean(debug_dir / "notes_clean.csv", notes)
+    write_notes_json(
+        debug_dir / "notes_clean.json", NotesDocument(list(notes), bpm, beats_per_bar, beat_unit, tuning)
+    )
     midi_failed = False
     try:
         midi_saved = write_midi(debug_dir / "notes.mid", notes)

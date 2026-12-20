@@ -117,20 +117,23 @@ def validate_audio_path(path: str | os.PathLike[str], max_size_bytes: int = DEFA
     return resolved
 
 
+NOTES_SUFFIXES = (".csv", ".json")
+
+
 def validate_notes_path(path: str | os.PathLike[str], max_size_bytes: int = DEFAULT_MAX_SIZE_BYTES) -> Path:
     """--from-notes のノートCSVを検証し、解決済みのパスを返す（WAV入力と同じ方針）。"""
     raw = Path(path)
     _reject_parent_refs(raw, "ノートCSVのパス")
-    if raw.suffix.lower() != ".csv":
-        raise InputValidationError(f"ノートCSVの拡張子は .csv にしてください: {raw}")
+    if raw.suffix.lower() not in NOTES_SUFFIXES:
+        raise InputValidationError(f"ノートファイルの拡張子は .csv か .json にしてください: {raw}")
     try:
         resolved = raw.resolve(strict=True)
     except (FileNotFoundError, NotADirectoryError):
         raise InputValidationError(f"ノートCSVが見つかりません: {raw}") from None
     except (OSError, RuntimeError) as e:
         raise InputValidationError(f"ノートCSVのパスを解決できません: {raw} ({e})") from None
-    if resolved.suffix.lower() != ".csv":
-        raise InputValidationError(f"リンク先の拡張子が .csv ではありません: {resolved}")
+    if resolved.suffix.lower() not in NOTES_SUFFIXES:
+        raise InputValidationError(f"リンク先の拡張子が .csv / .json ではありません: {resolved}")
     if not resolved.is_file():
         raise InputValidationError(f"通常のファイルではありません（ディレクトリ等）: {raw}")
     try:
@@ -366,7 +369,7 @@ def write_output_atomic(
         raise
 
 
-DEBUG_FILE_NAMES = ("bass.wav", "notes_raw.csv", "notes_clean.csv", "notes.mid", "summary.txt")
+DEBUG_FILE_NAMES = ("bass.wav", "notes_raw.csv", "notes_clean.csv", "notes_clean.json", "notes.mid", "summary.txt")
 
 
 def validate_debug_dir(
