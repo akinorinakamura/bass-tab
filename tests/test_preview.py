@@ -1,0 +1,83 @@
+import io
+import wave
+
+import numpy as np
+import pytest
+
+from bass_tab import cli, debug_output
+from bass_tab.models import Note
+from bass_tab.preview import SAMPLE_RATE, to_wav_bytes
+
+NOTES = [Note(start=0.0, duration=0.5, midi=33), Note(start=0.5, duration=0.25, midi=40)]
+
+
+def _read(data: bytes):
+    with wave.open(io.BytesIO(data)) as w:
+        frames = w.readframes(w.getnframes())
+        return w.getnchannels(), w.getframerate(), np.frombuffer(frames, dtype="<i2")
+
+
+def test_length_matches_end_time():
+    channels, rate, pcm = _read(to_wav_bytes(NOTES))
+    assert channels == 1
+    assert abs(len(pcm) / rate - 0.75) <= 0.01
+
+
+def test_peak_frequency_and_no_clipping():
+    _, rate, pcm = _read(to_wav_bytes([Note(start=0.0, duration=1.0, midi=33)]))  # A1 = 55Hz
+    assert np.max(np.abs(pcm)) < 32767
+    spectrum = np.abs(np.fft.rfft(pcm.astype(float)))
+    freqs = np.fft.rfftfreq(len(pcm), 1 / rate)
+    assert abs(freqs[int(np.argmax(spectrum))] - 55.0) <= 1.0
+
+
+def test_overlapping_notes_do_not_clip():
+    notes = [Note(start=0.0, duration=1.0, midi=m) for m in (28, 33, 40, 45)]
+    _, _, pcm = _read(to_wav_bytes(notes))
+    assert np.max(np.abs(pcm)) <= 32767
+
+
+def test_empty_notes_raise():
+    with pytest.raises(ValueError):
+        to_wav_bytes([])
+
+
+@pytest.fixture
+def notes_csv(tmp_path, monkeypatch):
+    def boom(*a, **kw):
+        raise AssertionError("モデルは呼ばれないはず")
+
+    monkeypatch.setattr(cli, "separated_bass", boom)
+    monkeypatch.setattr(cli, "transcribe", boom)
+    monkeypatch.setattr(cli, "detect_tempo", boom)
+    p = tmp_path / "notes_clean.csv"
+    debug_output.write_notes_clean(p, NOTES)
+    return p
+
+
+def test_cli_preview_with_from_notes(notes_csv, tmp_path):
+    wav = tmp_path / "p.wav"
+    out = tmp_path / "out.txt"
+    assert cli.main(["--from-notes", str(notes_csv), "--bpm", "100", "-o", str(out), "--preview", str(wav), "-q"]) == 0
+    _, rate, pcm = _read(wav.read_bytes())
+    assert rate == SAMPLE_RATE
+    assert abs(len(pcm) / rate - 0.75) <= 0.01
+
+
+def test_cli_preview_no_overwrite_without_force(notes_csv, tmp_path):
+    wav = tmp_path / "p.wav"
+    wav.write_bytes(b"old")
+    args = ["--from-notes", str(notes_csv), "--bpm", "100", "--preview", str(wav), "-q"]
+    assert cli.main(args) == cli.EXIT_OUTPUT_DEST
+    assert wav.read_bytes() == b"old"
+    assert cli.main(args + ["--force"]) == 0
+    assert wav.read_bytes() != b"old"
+
+
+def test_cli_preview_empty_notes_makes_no_file(tmp_path, monkeypatch):
+    monkeypatch.setattr(cli, "read_notes_csv", lambda p: [])
+    csv = tmp_path / "n.csv"
+    csv.write_text("x")
+    wav = tmp_path / "p.wav"
+    assert cli.main(["--from-notes", str(csv), "--bpm", "100", "--preview", str(wav), "-q"]) == cli.EXIT_PROCESSING_FAILED
+    assert not wav.exists()
