@@ -492,3 +492,4 @@
 {"kind": "merge", "pr": 206, "title": "[agent] #203 [提案] 分離済みステムを再利用する(--reuse-stem)", "run": "https://github.com/akinorinakamura/bass-tab/actions/runs/50626352268", "ts": "2026-12-20T12:44:59Z"}
 {"kind": "usage", "role": "developer", "cost": 0.3723436000000001, "tokens": 60775, "turns": 20, "ok": true, "limit_hit": false, "subtype": "success", "ref": "issue#204", "run": "https://github.com/akinorinakamura/bass-tab/actions/runs/50626881396", "ts": "2026-12-20T12:47:43Z"}
 {"kind": "usage", "role": "reviewer", "cost": 0.1065649, "tokens": 21760, "turns": 4, "ok": true, "limit_hit": false, "subtype": "success", "ref": "issue#204", "run": "https://github.com/akinorinakamura/bass-tab/actions/runs/50626881396", "ts": "2026-12-20T12:48:08Z"}
+{"kind": "merge", "pr": 207, "title": "[agent] #204 [提案] 複数のWAVをまとめて処理する", "run": "https://github.com/akinorinakamura/bass-tab/actions/runs/50626881396", "ts": "2026-12-20T12:48:21Z"}
