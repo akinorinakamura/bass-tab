@@ -24,7 +24,14 @@ from .audio_input import (
     write_output_atomic,
 )
 from .config import ConfigError, load_settings
-from .debug_output import format_summary, read_notes_csv, save_bass_wav, write_debug_files
+from .debug_output import (
+    find_reusable_stem,
+    format_summary,
+    make_stem_meta,
+    read_notes_csv,
+    save_bass_wav,
+    write_debug_files,
+)
 from .notes_io import read_notes_json
 from .export import DEFAULT_GRID, GRIDS, check_time_signature_grid, note_bar_numbers, to_midi_bytes, to_text_tab
 from .fingering import assign_fingering, find_hard_passages
@@ -64,6 +71,7 @@ PROGRESS_VALIDATE_START = "[1/6] 入力を検証しています..."
 PROGRESS_VALIDATE_DONE = "[1/6] 入力の検証が完了しました"
 PROGRESS_SEPARATE_START = "[2/6] ベースを分離しています（数分かかることがあります）..."
 PROGRESS_SEPARATE_DONE = "[2/6] ベースの分離が完了しました"
+PROGRESS_SEPARATE_SKIPPED = "[2/6] 分離をスキップします（保存済みのベース音源を再利用）"
 PROGRESS_TRANSCRIBE_START = "[3/6] 音程を検出しています..."
 PROGRESS_TRANSCRIBE_DONE = "[3/6] 音程の検出が完了しました"
 PROGRESS_TEMPO_START = "[4/6] BPMを検出しています..."
@@ -276,19 +284,43 @@ def main(argv: list[str] | None = None) -> int:
 
 
 def _separate_and_transcribe(
-    work_input, config, tuning_kwargs, fold_kwargs, debug_dir, max_size, progress, raw_notes, silent_regions, timings
+    work_input,
+    config,
+    tuning_kwargs,
+    fold_kwargs,
+    debug_dir,
+    max_size,
+    progress,
+    raw_notes,
+    silent_regions,
+    timings,
+    stem_meta=None,
+    reused_out=None,
 ):
-    """分離 → 音程検出 → 無音除去。成功時は (ノート列, 0)、失敗時は (None, 終了コード)。"""
+    """分離 → 音程検出 → 無音除去。成功時は (ノート列, 0)、失敗時は (None, 終了コード)。
+
+    --reuse-stem で再利用できたときは分離を行わず、reused_out（リスト）に True を入れる。
+    """
     try:
+        reused_stem = None
+        if config.reuse_stem and debug_dir is not None and stem_meta is not None and not config.no_separate:
+            reused_stem, reason = find_reusable_stem(debug_dir, stem_meta)
+            if reused_stem is None:
+                print(f"警告: 保存済みのベース音源を再利用できないため、通常どおり分離します（{reason}）", file=sys.stderr)
         # 一時ファイルは with を抜ける時（成功・失敗とも）に削除される
         if config.no_separate:
             bass_source = contextlib.nullcontext(work_input)  # 入力をそのままベース単体として扱う
+        elif reused_stem is not None:
+            progress(PROGRESS_SEPARATE_SKIPPED)
+            bass_source = contextlib.nullcontext(reused_stem)
+            if reused_out is not None:
+                reused_out.append(True)
         else:
             progress(PROGRESS_SEPARATE_START)
             separate_started = _clock()
             bass_source = separated_bass(work_input, max_size_bytes=max_size)
         with bass_source as bass_wav:
-            if not config.no_separate:
+            if not config.no_separate and reused_stem is None:
                 timings[STAGE_SEPARATE] = _clock() - separate_started
                 progress(PROGRESS_SEPARATE_DONE)
             try:
@@ -300,11 +332,13 @@ def _separate_and_transcribe(
                         bass_wav, max_size_bytes=sys.maxsize, engine=config.engine, **tuning_kwargs, **fold_kwargs
                     )
                 else:
-                    try:
-                        save_bass_wav(debug_dir, bass_wav)  # 一時ディレクトリが消える前に退避
-                    except OSError as e:
-                        print(f"エラー: デバッグ用ファイルを書き込めません: {e}", file=sys.stderr)
-                        return None, EXIT_OUTPUT_DEST
+                    if reused_stem is None:
+                        try:
+                            # 一時ディレクトリが消える前に退避（--no-separate のときは meta を付けない）
+                            save_bass_wav(debug_dir, bass_wav, None if config.no_separate else stem_meta)
+                        except OSError as e:
+                            print(f"エラー: デバッグ用ファイルを書き込めません: {e}", file=sys.stderr)
+                            return None, EXIT_OUTPUT_DEST
                     notes = transcribe(
                         bass_wav,
                         max_size_bytes=sys.maxsize,
@@ -372,6 +406,7 @@ class PipelineConfig:
     transpose: int = 0
     fold_octave: bool = False
     no_separate: bool = False
+    reuse_stem: bool = False  # --debug-dir の保存済みベース音源を、元の音源が同じときだけ再利用する
     max_size: int = DEFAULT_MAX_SIZE_BYTES
     midi_output: bool = False  # True のとき、TAB の代わりに MIDI バイト列を作る
     quiet: bool = False
@@ -391,6 +426,7 @@ class PipelineResult:
     raw_notes: list = field(default_factory=list)
     silent_regions: list = field(default_factory=list)
     timings: dict = field(default_factory=dict)
+    stem_reused: bool = False
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -515,6 +551,13 @@ def build_parser() -> argparse.ArgumentParser:
         "--debug-dir の bass.wav の再利用など。全曲ミックスを渡すと精度が落ちる）",
     )
     parser.add_argument(
+        "--reuse-stem",
+        action="store_true",
+        help="--debug-dir に保存済みの分離ベース音源（bass.wav）を使い、分離を飛ばす。"
+        "入力ファイルのサイズ・更新時刻（と --start/--end）が保存時と同じときだけ有効で、違えば通常どおり分離する。"
+        "--debug-dir が必須。--no-separate とは併用できない。debug-dir 内のファイルは --force なしでも上書きする",
+    )
+    parser.add_argument(
         "--config",
         metavar="PATH",
         help="設定ファイル（TOML）のパス。tuning・strings・max_fret・grid・time_signature の既定値を書ける。"
@@ -523,6 +566,17 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--quiet", "-q", action="store_true", help="進捗表示を出さない")
     parser.add_argument("--version", action="version", version=__version__)
     return parser
+
+
+def _check_reuse_stem_conflicts(args) -> None:
+    if not args.reuse_stem:
+        return
+    if args.from_notes:
+        raise _fail("--reuse-stem と --from-notes は同時に指定できません")
+    if not args.debug_dir:
+        raise _fail("--reuse-stem には --debug-dir が必要です")
+    if args.no_separate:
+        raise _fail("--reuse-stem と --no-separate は同時に指定できません（--no-separate は分離を行わないため）")
 
 
 def _check_from_notes_conflicts(args) -> None:
@@ -584,6 +638,7 @@ def _apply_config_file(args) -> None:
 
 def _build_config(args) -> PipelineConfig:
     """引数の組み合わせを検証し、パイプライン設定にまとめる。不正なら _Exit。"""
+    _check_reuse_stem_conflicts(args)
     _check_from_notes_conflicts(args)
     _apply_config_file(args)
     try:
@@ -611,6 +666,7 @@ def _build_config(args) -> PipelineConfig:
         transpose=args.transpose,
         fold_octave=args.fold_octave,
         no_separate=args.no_separate,
+        reuse_stem=args.reuse_stem,
         max_size=int(args.max_size_mb * 1024 * 1024),
         midi_output=bool(args.output) and Path(args.output).suffix.lower() in (".mid", ".midi"),
         quiet=args.quiet,
@@ -625,6 +681,7 @@ class _Inputs:
     notes_from_csv: list | None
     work_input: str
     preview_path: Path | None = None
+    stem_meta: dict | None = None
 
 
 def _validate_inputs(args, config: PipelineConfig, stack: contextlib.ExitStack) -> _Inputs:
@@ -647,7 +704,10 @@ def _validate_inputs(args, config: PipelineConfig, stack: contextlib.ExitStack) 
             if output_path is not None and preview_path == output_path:
                 raise InputValidationError(f"--preview が --output と同じパスです: {preview_path}")
         if args.debug_dir:
-            debug_dir = validate_debug_dir(args.debug_dir, input_path=input_path, force=args.force)
+            # --reuse-stem は同じ debug-dir を使い回す前提なので、既存ファイルの上書きを許す
+            debug_dir = validate_debug_dir(
+                args.debug_dir, input_path=input_path, force=args.force or args.reuse_stem
+            )
         if output_path is not None and debug_dir is not None:
             if output_path.parent == debug_dir and output_path.name in DEBUG_FILE_NAMES:
                 raise InputValidationError(
@@ -672,11 +732,21 @@ def _validate_inputs(args, config: PipelineConfig, stack: contextlib.ExitStack) 
             work_input = str(stack.enter_context(trimmed_wav(input_path, args.start, args.end)))
         except InputValidationError as e:
             raise _fail(f"--start / --end が不正です: {e}") from None
-    return _Inputs(input_path, output_path, debug_dir, notes_from_csv, work_input, preview_path)
+    stem_meta = None
+    if debug_dir is not None and notes_from_csv is None:
+        try:
+            stem_meta = make_stem_meta(input_path, args.start, args.end)
+        except OSError:
+            stem_meta = None  # 照合できなければ、再利用せず通常どおり分離する
+    return _Inputs(input_path, output_path, debug_dir, notes_from_csv, work_input, preview_path, stem_meta)
 
 
 def run_pipeline(
-    work_input: str, notes_from_csv: list | None, config: PipelineConfig, debug_dir: Path | None = None
+    work_input: str,
+    notes_from_csv: list | None,
+    config: PipelineConfig,
+    debug_dir: Path | None = None,
+    stem_meta: dict | None = None,
 ) -> PipelineResult:
     """分離 → 音程検出 → 補正 → BPM検出 → 運指 → TAB（またはMIDI）生成。argparse に依存しない。
 
@@ -700,6 +770,7 @@ def run_pipeline(
     raw_notes: list = []
     silent_regions: list = []
     timings: dict[str, float] = {}  # 実行した段階だけ入れる（省いた段階は載せない）
+    reused: list = []
     if notes_from_csv is not None:
         notes = notes_from_csv  # 分離・音程検出は行わない
     else:
@@ -714,6 +785,8 @@ def run_pipeline(
             raw_notes,
             silent_regions,
             timings,
+            stem_meta,
+            reused,
         )
         if notes is None:
             raise _Exit(code)
@@ -819,6 +892,7 @@ def run_pipeline(
         raw_notes=raw_notes,
         silent_regions=silent_regions,
         timings=timings,
+        stem_reused=bool(reused),
     )
 
 
@@ -883,6 +957,7 @@ def _report(res: PipelineResult, config: PipelineConfig) -> None:
             octave_jump_fixed_count=res.octave_jump_fixed,
             too_short_count=res.stats.too_short,
             timings=res.timings,
+            stem_reused=res.stem_reused,
         ),
         file=sys.stderr,
     )
@@ -900,7 +975,7 @@ def _run(argv: list[str] | None, stack: contextlib.ExitStack) -> int:
         progress(PROGRESS_VALIDATE_START)
         inputs = _validate_inputs(args, config, stack)
         progress(PROGRESS_VALIDATE_DONE)
-        res = run_pipeline(inputs.work_input, inputs.notes_from_csv, config, inputs.debug_dir)
+        res = run_pipeline(inputs.work_input, inputs.notes_from_csv, config, inputs.debug_dir, inputs.stem_meta)
         preview_wav = None
         if inputs.preview_path is not None:
             try:

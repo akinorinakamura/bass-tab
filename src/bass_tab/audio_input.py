@@ -369,7 +369,15 @@ def write_output_atomic(
         raise
 
 
-DEBUG_FILE_NAMES = ("bass.wav", "notes_raw.csv", "notes_clean.csv", "notes_clean.json", "notes.mid", "summary.txt")
+DEBUG_FILE_NAMES = (
+    "bass.wav",
+    "stem_meta.json",
+    "notes_raw.csv",
+    "notes_clean.csv",
+    "notes_clean.json",
+    "notes.mid",
+    "summary.txt",
+)
 
 
 def validate_debug_dir(
