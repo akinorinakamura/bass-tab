@@ -165,30 +165,46 @@ def read_notes_csv(path: Path) -> list[Note]:
     try:
         with open(path, encoding="utf-8", newline="") as f:
             reader = csv.DictReader(f)
-            missing = [c for c in ("start", "end", "midi") if c not in (reader.fieldnames or [])]
+            if not reader.fieldnames:
+                raise InputValidationError("ノートCSVが空です（1行目に start,end,midi のヘッダが必要です）")
+            missing = [c for c in ("start", "end", "midi") if c not in reader.fieldnames]
             if missing:
-                raise InputValidationError(f"ノートCSVに必要な列がありません: {', '.join(missing)}")
+                raise InputValidationError(f"ノートCSV 1行目: 必要な列がありません: {', '.join(missing)}")
             notes: list[Note] = []
-            for line_no, row in enumerate(reader, start=2):
-                if line_no - 1 > MAX_NOTE_ROWS:
+            for row in reader:
+                line_no = reader.line_num
+                if len(notes) >= MAX_NOTE_ROWS:
                     raise InputValidationError(f"ノートCSVの行数が多すぎます（上限 {MAX_NOTE_ROWS}行）")
+
+                def bad(reason: str, line_no: int = line_no) -> InputValidationError:
+                    return InputValidationError(f"ノートCSV {line_no}行目: {reason}")
+
+                if None in row or any(row[c] is None for c in ("start", "end", "midi")):
+                    raise bad("列の数がヘッダと合いません")
                 try:
-                    start, end = float(row["start"]), float(row["end"])
+                    start = float(row["start"])
+                except ValueError:
+                    raise bad(f"start の値が数値ではありません: {row['start']!r}") from None
+                try:
+                    end = float(row["end"])
+                except ValueError:
+                    raise bad(f"end の値が数値ではありません: {row['end']!r}") from None
+                try:
                     midi = int(row["midi"])
-                except (TypeError, ValueError):
-                    raise InputValidationError(f"ノートCSVの{line_no}行目の値を読めません") from None
+                except ValueError:
+                    raise bad(f"midi の値が整数ではありません: {row['midi']!r}") from None
                 if not (math.isfinite(start) and math.isfinite(end)):
-                    raise InputValidationError(f"ノートCSVの{line_no}行目の時刻が不正です")
+                    raise bad("start/end が有限の数値ではありません")
                 if start < 0 or end < 0:
-                    raise InputValidationError(f"ノートCSVの{line_no}行目に負の時刻があります")
+                    raise bad("負の時刻があります")
                 if start > MAX_NOTE_TIME_SEC or end > MAX_NOTE_TIME_SEC:
-                    raise InputValidationError(
-                        f"ノートCSVの{line_no}行目の時刻が大きすぎます（上限 {MAX_NOTE_TIME_SEC}秒）"
-                    )
+                    raise bad(f"時刻が大きすぎます（上限 {MAX_NOTE_TIME_SEC}秒）")
                 if end <= start:
-                    raise InputValidationError(f"ノートCSVの{line_no}行目で終了時刻が開始時刻以前です")
-                if not 0 <= midi <= 127:
-                    raise InputValidationError(f"ノートCSVの{line_no}行目のmidiが範囲外です: {midi}")
+                    raise bad("end が start 以前です（start < end にしてください）")
+                if midi < 0:
+                    raise bad(f"midi が負の値です: {midi}")
+                if midi > 127:
+                    raise bad(f"midi が範囲外です（0〜127）: {midi}")
                 confidence = None  # 列がない古いCSV・空欄は None
                 raw_conf = (row.get("confidence") or "").strip()
                 if raw_conf:
@@ -197,7 +213,7 @@ def read_notes_csv(path: Path) -> list[Note]:
                     except ValueError:
                         confidence = math.nan
                     if not 0 <= confidence <= 1:  # nan もここで弾く
-                        raise InputValidationError(f"ノートCSVの{line_no}行目のconfidenceが不正です")
+                        raise bad("confidence は 0〜1 の数値にしてください")
                 notes.append(Note(start=start, duration=end - start, midi=midi, confidence=confidence))
     except (OSError, UnicodeDecodeError, csv.Error) as e:
         raise InputValidationError(f"ノートCSVを読めません: {e}") from None
