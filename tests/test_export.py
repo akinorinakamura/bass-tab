@@ -651,3 +651,30 @@ def test_golden_text_tab_is_deterministic():
     assert to_text_tab(golden_tab.NOTES_4_4, **kw) == to_text_tab(golden_tab.NOTES_4_4, **kw)
     kw3 = dict(bpm=120, beats_per_bar=3, show_duration=True)
     assert to_text_tab(golden_tab.NOTES_3_4, **kw3) == to_text_tab(golden_tab.NOTES_3_4, **kw3)
+
+
+def test_width_40_all_lines_fit_and_no_note_lost():
+    # 2桁フレットだと1小節(16列 x 3 + 1 = 49文字 + 先頭2文字)は幅40に収まらない → 小節の途中で分割
+    notes = [TabNote(i * 0.125, 28, 0, 10 + i % 10) for i in range(40)]
+    out = to_text_tab(notes, bpm=120, max_width=40)
+    assert all(len(l) <= 40 for l in out.splitlines())
+    r = rows(out)
+    e_rows = [l for l in r if l.startswith("E|")]
+    assert any(l.endswith(">") for l in e_rows)
+    # 断片をつなぎ直すと、全ノートが1回ずつ現れる（連結後の列に戻る）
+    joined = "".join(l[2:-1] for l in e_rows)
+    frets = [joined[i : i + 3].strip(".-") for i in range(0, len(joined), 3)]
+    assert [f for f in frets if f] == [str(10 + i % 10) for i in range(40)]
+    # 小節番号は最初の断片にだけ付く
+    assert number_lines(out)[0].split() == ["1"]
+
+
+def test_width_40_split_bar_ends_with_bar_line_on_last_piece():
+    out = to_text_tab([TabNote(0.0, 28, 0, 12)], bpm=120, max_width=40)
+    e_rows = [l for l in rows(out) if l.startswith("E|")]
+    assert [l[-1] for l in e_rows] == [">", "|"]
+
+
+def test_default_width_unchanged_for_normal_bars():
+    notes = [TabNote(i * 2.0, 28, 0, 1) for i in range(4)]
+    assert ">" not in to_text_tab(notes, bpm=120)
