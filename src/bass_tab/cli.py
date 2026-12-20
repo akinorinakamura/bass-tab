@@ -23,6 +23,7 @@ from .audio_input import (
     validate_output_path,
     write_output_atomic,
 )
+from .config import ConfigError, load_settings
 from .debug_output import format_summary, read_notes_csv, save_bass_wav, write_debug_files
 from .export import DEFAULT_GRID, GRIDS, check_time_signature_grid, note_bar_numbers, to_midi_bytes, to_text_tab
 from .fingering import assign_fingering, find_hard_passages
@@ -442,15 +443,13 @@ def build_parser() -> argparse.ArgumentParser:
     )
     parser.add_argument(
         "--time-signature",
-        default="4/4",
-        help="拍子（例: 3/4, 6/8）。分母は 1,2,4,8,16（既定: %(default)s。自動検出はしない）",
+        help="拍子（例: 3/4, 6/8）。分母は 1,2,4,8,16（既定: 4/4。自動検出はしない）",
     )
     parser.add_argument(
         "--grid",
         type=int,
-        default=DEFAULT_GRID,
         metavar="N",
-        help="量子化の細かさ（全音符の分割数: " + ", ".join(map(str, GRIDS)) + "。12 は3連系。既定: %(default)s）",
+        help="量子化の細かさ（全音符の分割数: " + ", ".join(map(str, GRIDS)) + f"。12 は3連系。既定: {DEFAULT_GRID}）",
     )
     parser.add_argument(
         "--width",
@@ -482,6 +481,12 @@ def build_parser() -> argparse.ArgumentParser:
         action="store_true",
         help="音源分離を行わず、入力WAVをベース単体のものとして扱う（ベース単体のWAV用。"
         "--debug-dir の bass.wav の再利用など。全曲ミックスを渡すと精度が落ちる）",
+    )
+    parser.add_argument(
+        "--config",
+        metavar="PATH",
+        help="設定ファイル（TOML）のパス。tuning・strings・max_fret・grid・time_signature の既定値を書ける。"
+        "省略時はカレントディレクトリ、次にホーム直下の bass-tab.toml を使う。CLI引数が優先",
     )
     parser.add_argument("--quiet", "-q", action="store_true", help="進捗表示を出さない")
     parser.add_argument("--version", action="version", version=__version__)
@@ -523,9 +528,32 @@ def _resolve_tuning(args) -> tuple | None:
     return None
 
 
+def _apply_config_file(args) -> None:
+    """設定ファイルの値を、CLIで指定されなかった項目の既定値として args に入れる。不正なら _Exit。"""
+    try:
+        values, _path = load_settings(args.config)
+    except ConfigError as e:
+        raise _fail(str(e)) from None
+    if args.strings is None and args.tuning is None:  # 弦の指定がCLIにあれば、設定ファイルのものは使わない
+        args.strings = values.get("strings")
+        args.tuning = values.get("tuning")
+    if args.max_fret is None:
+        args.max_fret = values.get("max_fret")
+    if args.grid is None:
+        args.grid = values.get("grid", DEFAULT_GRID)
+    if args.time_signature is None:
+        args.time_signature = values.get("time_signature", "4/4")
+        if "time_signature" in values:
+            try:
+                parse_time_signature(args.time_signature)
+            except ValueError as e:
+                raise _fail(f"設定ファイルの time_signature が不正です: {e}") from None
+
+
 def _build_config(args) -> PipelineConfig:
     """引数の組み合わせを検証し、パイプライン設定にまとめる。不正なら _Exit。"""
     _check_from_notes_conflicts(args)
+    _apply_config_file(args)
     try:
         beats_per_bar, beat_unit = parse_time_signature(args.time_signature)
     except ValueError as e:
