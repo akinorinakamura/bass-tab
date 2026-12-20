@@ -20,7 +20,9 @@ FMAX_NOTE = "G4"  # 検出する最高音
 PYIN_FRAME_LENGTH = 4096
 RMS_FRAME_LENGTH = 2048
 HOP_LENGTH = 256
-RANGE_MARGIN = 2  # チューニング由来の音域の外側に足す余裕（半音）
+PYIN_CHUNK_SECONDS = 60  # pYIN のメモリを一定にするため、この秒数ごとに分けて処理する
+PYIN_CHUNK_OVERLAP_SECONDS = 2  # 各チャンクの前後に付ける文脈（結合時に捨てる）
+RANGE_MARGIN = 2 # チューニング由来の音域の外側に足す余裕（半音）
 GATE_PERCENTILE = 95.0  # 「ベースが鳴っているときの音量」とみなす百分位
 GATE_RATIO = 0.1  # 基準音量のこの割合未満のフレームは「ベースなし」
 SMOOTH_WINDOW = 3  # 音高の中央値フィルタの窓幅（フレーム。約35ms）
@@ -174,6 +176,40 @@ def segment_notes(
     return kept, segments
 
 
+def _pyin_chunked(librosa, np, y, sr: int, fmin: float, fmax: float):
+    """pYIN を ``PYIN_CHUNK_SECONDS`` ごとに分けて呼び、フレーム列を結合する。
+
+    チャンク長と重なりは HOP_LENGTH の倍数なので、フレーム位置は全体を一度に処理した場合と揃う。
+    各チャンクの前後に ``PYIN_CHUNK_OVERLAP_SECONDS`` ぶんの文脈を付けて pYIN を呼び、
+    重なり部分のフレームは捨てて中央部分だけを結合する（境界の0埋めや Viterbi のリセットの影響を避ける）。
+    結合後に音符化するので、チャンク境界をまたぐ音は途切れない。
+    """
+
+    def run(part):
+        return librosa.pyin(
+            part, fmin=fmin, fmax=fmax, sr=sr, frame_length=PYIN_FRAME_LENGTH, hop_length=HOP_LENGTH
+        )
+
+    chunk = max(1, int(PYIN_CHUNK_SECONDS * sr) // HOP_LENGTH) * HOP_LENGTH
+    if len(y) <= chunk:
+        return run(y)
+    overlap = max(0, int(PYIN_CHUNK_OVERLAP_SECONDS * sr) // HOP_LENGTH) * HOP_LENGTH
+    f0s, voiceds, probs = [], [], []
+    frames = chunk // HOP_LENGTH
+    for start in range(0, len(y), chunk):
+        a = max(0, start - overlap)
+        b = min(len(y), start + chunk + overlap)
+        f0, voiced, prob = run(y[a:b])
+        first = (start - a) // HOP_LENGTH  # 前側の重なりのフレーム数（捨てる）
+        last = start + chunk >= len(y)
+        end = None if last else first + frames  # 中間チャンクは後ろの重なりも捨てる
+        f0s.append(np.asarray(f0)[first:end])
+        voiceds.append(np.asarray(voiced)[first:end])
+        probs.append(None if prob is None else np.asarray(prob)[first:end])
+    prob_all = None if any(p is None for p in probs) else np.concatenate(probs)
+    return np.concatenate(f0s), np.concatenate(voiceds), prob_all
+
+
 def detect_notes(
     y,
     sr: int,
@@ -196,14 +232,7 @@ def detect_notes(
         fmin, fmax = librosa.note_to_hz(FMIN_NOTE), librosa.note_to_hz(FMAX_NOTE)
     else:
         fmin, fmax = librosa.midi_to_hz(span[0]), librosa.midi_to_hz(span[1])
-    f0, voiced, voiced_prob = librosa.pyin(
-        y,
-        fmin=fmin,
-        fmax=fmax,
-        sr=sr,
-        frame_length=PYIN_FRAME_LENGTH,
-        hop_length=HOP_LENGTH,
-    )
+    f0, voiced, voiced_prob = _pyin_chunked(librosa, np, y, sr, fmin, fmax)
     rms = librosa.feature.rms(y=y, frame_length=RMS_FRAME_LENGTH, hop_length=HOP_LENGTH)[0]
     n = min(len(f0), len(rms))
     gate = gate_mask([float(v) for v in rms[:n]])
