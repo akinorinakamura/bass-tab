@@ -25,6 +25,7 @@ from .audio_input import (
 )
 from .config import ConfigError, load_settings
 from .debug_output import format_summary, read_notes_csv, save_bass_wav, write_debug_files
+from .notes_io import read_notes_json
 from .export import DEFAULT_GRID, GRIDS, check_time_signature_grid, note_bar_numbers, to_midi_bytes, to_text_tab
 from .fingering import assign_fingering, find_hard_passages
 from .models import DEFAULT_MAX_FRET, STANDARD_TUNING, STRING_COUNT_PRESETS, TUNING_PRESETS, parse_tuning, string_names_for
@@ -397,7 +398,7 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument(
         "--from-notes",
         metavar="PATH",
-        help="--debug-dir が保存したノートCSV（notes_clean.csv 等）から、分離・検出を飛ばしてTABだけ作る。--bpm が必須",
+        help="--debug-dir が保存したノートCSV/JSON（notes_clean.csv / notes_clean.json 等）から、分離・検出を飛ばしてTABだけ作る。--bpm が必須",
     )
     parser.add_argument(
         "--output",
@@ -647,7 +648,10 @@ def _validate_inputs(args, config: PipelineConfig, stack: contextlib.ExitStack) 
     notes_from_csv = None
     if args.from_notes:
         try:
-            notes_from_csv = read_notes_csv(input_path)
+            if input_path.suffix.lower() == ".json":
+                notes_from_csv = read_notes_json(input_path).notes
+            else:
+                notes_from_csv = read_notes_csv(input_path)
         except InputValidationError as e:
             raise _fail(str(e), EXIT_INPUT_FILE) from None
     work_input = str(input_path)  # 検証済みの解決パス。区間指定があるときは、切り出した一時WAVに差し替える
@@ -783,6 +787,9 @@ def run_pipeline(
                 unplayable_count=len(result.unplayable),
                 silent_regions=silent_regions,
                 timings=timings,
+                beats_per_bar=config.beats_per_bar,
+                beat_unit=config.beat_unit,
+                tuning=effective_tuning,
             )
         except OSError as e:
             raise _fail(f"デバッグ用ファイルを書き込めません: {e}", EXIT_OUTPUT_DEST) from None
