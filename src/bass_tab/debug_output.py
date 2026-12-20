@@ -14,6 +14,7 @@ from pathlib import Path
 
 from .audio_input import DEBUG_FILE_NAMES, InputValidationError, wav_duration_seconds
 from .models import STANDARD_TUNING, Note
+from .separate import MODEL_NAME
 from .transcribe import RawNote
 
 _NAMES = ("C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B")
@@ -36,6 +37,7 @@ LABEL_TIME = "処理時間"
 LABEL_TOTAL_TIME = "合計"
 LABEL_STEM_REUSED = "分離をスキップ（保存済みのベース音源を再利用）"
 STEM_META_NAME = "stem_meta.json"
+STEM_META_VERSION = 2  # meta の項目を変えたら上げる。版が違う（旧形式を含む）meta は再利用しない
 
 
 def note_name(midi: int) -> str:
@@ -261,9 +263,16 @@ def _prepare_debug_dir(debug_dir: Path) -> None:
 def make_stem_meta(
     source: str | os.PathLike[str], start: float | None = None, end: float | None = None
 ) -> dict:
-    """分離元の音源のサイズ・更新時刻（と切り出し区間）。ステムを再利用してよいかの照合に使う。"""
+    """分離元の音源のサイズ・更新時刻・切り出し区間と、分離モデル名・meta の版。ステムを再利用してよいかの照合に使う。"""
     st = os.stat(source)
-    return {"size": st.st_size, "mtime_ns": st.st_mtime_ns, "start": start, "end": end}
+    return {
+        "version": STEM_META_VERSION,
+        "model": MODEL_NAME,
+        "size": st.st_size,
+        "mtime_ns": st.st_mtime_ns,
+        "start": start,
+        "end": end,
+    }
 
 
 def save_bass_wav(debug_dir: Path, bass_wav: Path, meta: dict | None = None) -> None:
@@ -285,6 +294,10 @@ def find_reusable_stem(debug_dir: Path, meta: dict) -> tuple[Path | None, str | 
         saved = json.loads(meta_path.read_text(encoding="utf-8"))
     except (OSError, ValueError):
         return None, f"{STEM_META_NAME} がない、または読めません"
+    if not isinstance(saved, dict) or saved.get("version") != meta.get("version"):
+        return None, f"{STEM_META_NAME} の形式が古い、または不明です"
+    if saved.get("model") != meta.get("model"):
+        return None, f"分離モデルが保存時（{saved.get('model')}）と違います（{meta.get('model')}）"
     if saved != meta:
         return None, "入力ファイル（サイズ・更新時刻・--start/--end）が保存時と違います"
     try:

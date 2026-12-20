@@ -170,3 +170,38 @@ def test_summary_mentions_skip_only_when_reused():
     base = dict(note_count=1, unplayable_count=0, bpm=100.0, bpm_auto=True)
     assert "分離をスキップ" in format_summary(**base, stem_reused=True)
     assert "分離をスキップ" not in format_summary(**base)
+
+
+def test_meta_has_model_and_version(wav):
+    meta = make_stem_meta(wav)
+    assert meta["model"] == separate.MODEL_NAME
+    assert isinstance(meta["version"], int)
+
+
+def _saved_stem(d, meta):
+    import json
+
+    d.mkdir()
+    _write_wav(d / "bass.wav")
+    (d / "stem_meta.json").write_text(json.dumps(meta), encoding="utf-8")
+
+
+def test_different_model_not_reused(wav, tmp_path):
+    d = tmp_path / "dbg"
+    _saved_stem(d, dict(make_stem_meta(wav), model="old-model"))
+    stem, reason = find_reusable_stem(d, make_stem_meta(wav))
+    assert stem is None and "モデル" in reason
+
+
+def test_old_format_meta_not_reused(wav, tmp_path):
+    d = tmp_path / "dbg"
+    st = os.stat(wav)
+    _saved_stem(d, dict(size=st.st_size, mtime_ns=st.st_mtime_ns, start=None, end=None))
+    stem, reason = find_reusable_stem(d, make_stem_meta(wav))
+    assert stem is None and reason
+
+
+def test_non_dict_meta_not_reused(wav, tmp_path):
+    d = tmp_path / "dbg"
+    _saved_stem(d, [1, 2])
+    assert find_reusable_stem(d, make_stem_meta(wav))[0] is None
