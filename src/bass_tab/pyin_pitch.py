@@ -263,6 +263,7 @@ def transcribe_pyin(
     tuning: Sequence[int] | None = None,
     max_fret: int = DEFAULT_MAX_FRET,
     notify: Callable[..., None] | None = None,
+    stats=None,
 ) -> list[Note]:
     """WAV を pYIN で音符にする。``raw_out`` には短い断片を含む検出結果を追加する。"""
     try:
@@ -276,6 +277,8 @@ def transcribe_pyin(
         notes, everything = detect_notes(y, sr, min_duration, tuning, max_fret, notify)
     except Exception as e:
         raise TranscriptionError(f"pYIN が失敗しました: {e}") from e
+    if stats is not None:
+        stats.too_short += len(everything) - len(notes)
     if raw_out is not None:
         raw_out.extend(RawNote(n.start, n.start + n.duration, n.midi, 1.0, n.confidence) for n in everything)
     return notes

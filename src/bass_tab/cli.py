@@ -33,6 +33,7 @@ from .separate import SeparationError, separated_bass
 from .tempo import MAX_BPM, MIN_BPM, check_tempo, detect_tempo, format_tempo_warning, is_valid_bpm
 from .transcribe import (
     DEFAULT_ENGINE,
+    DEFAULT_MIN_DURATION,
     ENGINES,
     TranscribeStats,
     TranscriptionError,
@@ -129,6 +130,22 @@ def _non_negative_finite_float(text: str) -> float:
         raise argparse.ArgumentTypeError(f"数値で指定してください: {text!r}") from None
     if not math.isfinite(value) or value < 0:
         raise argparse.ArgumentTypeError(f"0 以上の有限の数（秒）で指定してください: {text!r}")
+    return value
+
+
+MAX_MIN_NOTE_MS = 2000.0  # これを超える最小ノート長は、ほぼ全ての音が消えるので拒否する
+
+
+def _min_note_ms(text: str) -> float:
+    """argparse の type 用。0 より大きく MAX_MIN_NOTE_MS 以下の有限の数（ミリ秒）だけを受け付ける。"""
+    try:
+        value = float(text)
+    except ValueError:
+        raise argparse.ArgumentTypeError(f"数値で指定してください: {text!r}") from None
+    if not math.isfinite(value) or value <= 0 or value > MAX_MIN_NOTE_MS:
+        raise argparse.ArgumentTypeError(
+            f"0 より大きく {MAX_MIN_NOTE_MS:g} 以下の数（ミリ秒）で指定してください: {text!r}"
+        )
     return value
 
 
@@ -347,6 +364,7 @@ class PipelineConfig:
     bpm: float | None = None  # None = 自動検出
     engine: str = DEFAULT_ENGINE
     min_confidence: float = 0.0
+    min_note_ms: float | None = None  # None = 既定（DEFAULT_MIN_DURATION）
     tuning: tuple | None = None  # None = 標準4弦
     max_fret: int | None = None
     transpose: int = 0
@@ -415,6 +433,13 @@ def build_parser() -> argparse.ArgumentParser:
         metavar="X",
         help="音の確からしさ（0〜1）がこれ未満のノートを除く（既定: %(default)s = 除かない。"
         "確からしさは pYIN 方式のときだけ付く）",
+    )
+    parser.add_argument(
+        "--min-note-ms",
+        type=_min_note_ms,
+        metavar="MS",
+        help=f"これより短いノートを除く最小ノート長（ミリ秒、0 より大きく {MAX_MIN_NOTE_MS:g} 以下、"
+        f"既定: {DEFAULT_MIN_DURATION * 1000:g}）。大きくするとすっきり、小さくすると細かい音が残る",
     )
     parser.add_argument(
         "--strings",
@@ -573,6 +598,7 @@ def _build_config(args) -> PipelineConfig:
         bpm=args.bpm,
         engine=args.engine,
         min_confidence=args.min_confidence,
+        min_note_ms=args.min_note_ms,
         tuning=tuning,
         max_fret=args.max_fret,
         transpose=args.transpose,
@@ -652,6 +678,8 @@ def run_pipeline(
     fold_kwargs["notify"] = _make_notify(config.quiet)
     stats = TranscribeStats()
     fold_kwargs["stats"] = stats
+    if config.min_note_ms is not None:
+        fold_kwargs["min_duration"] = config.min_note_ms / 1000
 
     raw_notes: list = []
     silent_regions: list = []
@@ -834,6 +862,7 @@ def _report(res: PipelineResult, config: PipelineConfig) -> None:
             octave_folded_count=res.stats.octave_folded,
             low_confidence_count=res.low_confidence_count,
             octave_jump_fixed_count=res.octave_jump_fixed,
+            too_short_count=res.stats.too_short,
             timings=res.timings,
         ),
         file=sys.stderr,

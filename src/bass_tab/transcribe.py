@@ -89,6 +89,7 @@ class TranscribeStats:
 
     out_of_range: int = 0  # 音域外として除外した数
     octave_folded: int = 0  # オクターブ補正で動かした数
+    too_short: int = 0  # 最小ノート長（--min-note-ms）未満として除外した数
 
 
 def count_out_of_range(notes: Iterable[Note], min_midi: int, max_midi: int) -> int:
@@ -286,7 +287,7 @@ def transcribe(
     if engine == "pyin":
         from .pyin_pitch import transcribe_pyin
 
-        detected = transcribe_pyin(src, min_duration, raw_out, tuning, max_fret, notify)
+        detected = transcribe_pyin(src, min_duration, raw_out, tuning, max_fret, notify, stats)
         notes = _fold(detected, tuning, max_fret, fold_octave, notify, stats)
         if stats is not None:
             stats.out_of_range += count_out_of_range(notes, min(tuning), max(tuning) + max_fret)
@@ -318,7 +319,10 @@ def transcribe(
     notes = _fold(notes, tuning, max_fret, fold_octave, notify, stats)
     if stats is not None:
         stats.out_of_range += count_out_of_range(notes, min(tuning), max(tuning) + max_fret)
-    cleaned = clean_notes(notes, tuning, max_fret, min_duration)
+    cleaned_all = clean_notes(notes, tuning, max_fret, 0.0)
+    cleaned = [n for n in cleaned_all if n.duration >= min_duration]
+    if stats is not None:
+        stats.too_short += len(cleaned_all) - len(cleaned)
     if notify is not None:
         notify(f"ノイズ除去: {len(notes) - len(cleaned)} 個のノートを除外・結合しました")
     return cleaned

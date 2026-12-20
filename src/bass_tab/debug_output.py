@@ -63,6 +63,7 @@ def format_summary(
     octave_folded_count: int = 0,
     low_confidence_count: int = 0,
     octave_jump_fixed_count: int = 0,
+    too_short_count: int = 0,
     timings: dict[str, float] | None = None,
 ) -> str:
     """処理結果の要約（標準エラー用）。ノートが0件でも例外にせず文字列を返す。"""
@@ -89,6 +90,8 @@ def format_summary(
         adjustments.append(f"音域外で除外: {out_of_range_count}件")
     if octave_folded_count:
         adjustments.append(f"オクターブ補正: {octave_folded_count}件")
+    if too_short_count:
+        adjustments.append(f"短すぎて除外: {too_short_count}件")
     if low_confidence_count:
         adjustments.append(f"低信頼で除外: {low_confidence_count}件")
     if octave_jump_fixed_count:
