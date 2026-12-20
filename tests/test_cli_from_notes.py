@@ -230,3 +230,26 @@ def test_max_fret_invalid_exits_2(notes_csv, capsys, forbidden, value):
     assert e.value.code == 2
     err = capsys.readouterr().err
     assert "--max-fret" in err and "Traceback" not in err
+
+
+@pytest.mark.parametrize(
+    "content, expected",
+    [
+        ("", ["空"]),
+        ("start,end\n0.0,0.5\n", ["midi"]),
+        ("end,midi\n0.5,33\n", ["start"]),
+        ("start,end,midi\n0.0,0.5,33\nabc,0.5,33\n", ["3行目", "start"]),
+        ("start,end,midi\n0.0,x,33\n", ["2行目", "end"]),
+        ("start,end,midi\n0.0,0.5,1.5\n", ["2行目", "midi"]),
+        ("start,end,midi\n0.5,0.5,33\n", ["2行目", "start"]),
+        ("start,end,midi\n0.0,0.5,-3\n", ["2行目", "負"]),
+        ("start,end,midi\n0.0,0.5\n", ["2行目"]),
+    ],
+)
+def test_bad_csv_reports_line_and_column(tmp_path, forbidden, capsys, content, expected):
+    p = tmp_path / "bad.csv"
+    p.write_text(content, encoding="utf-8")
+    assert cli.main(["--from-notes", str(p), "--bpm", "100"]) == cli.EXIT_INVALID_INPUT
+    err = capsys.readouterr().err
+    assert all(e in err for e in expected)
+    assert "Traceback" not in err
