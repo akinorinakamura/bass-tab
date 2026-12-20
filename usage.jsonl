@@ -495,3 +495,4 @@
 {"kind": "merge", "pr": 207, "title": "[agent] #204 [提案] 複数のWAVをまとめて処理する", "run": "https://github.com/akinorinakamura/bass-tab/actions/runs/50626881396", "ts": "2026-12-20T12:48:21Z"}
 {"kind": "usage", "role": "auditor", "cost": 0.2256603, "tokens": 40150, "turns": 16, "ok": true, "limit_hit": false, "subtype": "success", "ref": "audit", "run": "https://github.com/akinorinakamura/bass-tab/actions/runs/50627226026", "ts": "2026-12-20T12:49:56Z"}
 {"kind": "auto_approve", "issue": 208, "run": "https://github.com/akinorinakamura/bass-tab/actions/runs/50627226026", "ts": "2026-12-20T12:50:03Z"}
+{"kind": "auto_approve", "issue": 209, "run": "https://github.com/akinorinakamura/bass-tab/actions/runs/50627226026", "ts": "2026-12-20T12:50:08Z"}
