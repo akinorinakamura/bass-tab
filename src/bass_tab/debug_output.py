@@ -4,13 +4,15 @@ from __future__ import annotations
 import csv
 import heapq
 import importlib
+import json
 import math
+import os
 import shutil
 import sys
 from collections.abc import Sequence
 from pathlib import Path
 
-from .audio_input import DEBUG_FILE_NAMES, InputValidationError
+from .audio_input import DEBUG_FILE_NAMES, InputValidationError, wav_duration_seconds
 from .models import STANDARD_TUNING, Note
 from .transcribe import RawNote
 
@@ -32,6 +34,8 @@ SUMMARY_TITLE = "--- 処理結果の要約 ---"
 SUMMARY_NONE = "なし"
 LABEL_TIME = "処理時間"
 LABEL_TOTAL_TIME = "合計"
+LABEL_STEM_REUSED = "分離をスキップ（保存済みのベース音源を再利用）"
+STEM_META_NAME = "stem_meta.json"
 
 
 def note_name(midi: int) -> str:
@@ -65,6 +69,7 @@ def format_summary(
     octave_jump_fixed_count: int = 0,
     too_short_count: int = 0,
     timings: dict[str, float] | None = None,
+    stem_reused: bool = False,
 ) -> str:
     """処理結果の要約（標準エラー用）。ノートが0件でも例外にせず文字列を返す。"""
     bpm_kind = BPM_AUTO if bpm_auto else BPM_MANUAL
@@ -100,6 +105,8 @@ def format_summary(
         lines.append(" / ".join(adjustments))
     if timings:
         lines.append(f"{LABEL_TIME}: {format_timings(timings)}")
+    if stem_reused:
+        lines.append(LABEL_STEM_REUSED)
     return "\n".join(lines)
 
 
@@ -251,10 +258,40 @@ def _prepare_debug_dir(debug_dir: Path) -> None:
             raise OSError(f"デバッグ用ファイルの出力先がシンボリックリンクです: {debug_dir / name}")
 
 
-def save_bass_wav(debug_dir: Path, bass_wav: Path) -> None:
-    """分離したベース音源を、一時ディレクトリが消える前に debug_dir へコピーする。"""
+def make_stem_meta(
+    source: str | os.PathLike[str], start: float | None = None, end: float | None = None
+) -> dict:
+    """分離元の音源のサイズ・更新時刻（と切り出し区間）。ステムを再利用してよいかの照合に使う。"""
+    st = os.stat(source)
+    return {"size": st.st_size, "mtime_ns": st.st_mtime_ns, "start": start, "end": end}
+
+
+def save_bass_wav(debug_dir: Path, bass_wav: Path, meta: dict | None = None) -> None:
+    """分離したベース音源を、一時ディレクトリが消える前に debug_dir へコピーする。meta があれば一緒に保存する。"""
     _prepare_debug_dir(debug_dir)
+    (debug_dir / STEM_META_NAME).unlink(missing_ok=True)  # bass.wav を差し替える間、古い meta を残さない
     shutil.copyfile(bass_wav, debug_dir / "bass.wav")
+    if meta is not None:
+        (debug_dir / STEM_META_NAME).write_text(json.dumps(meta), encoding="utf-8")
+
+
+def find_reusable_stem(debug_dir: Path, meta: dict) -> tuple[Path | None, str | None]:
+    """debug_dir に再利用できる分離済みステムがあれば (パス, None)、なければ (None, 理由)。"""
+    stem = debug_dir / "bass.wav"
+    meta_path = debug_dir / STEM_META_NAME
+    if stem.is_symlink() or meta_path.is_symlink() or not stem.is_file():
+        return None, "保存済みのベース音源（bass.wav）がありません"
+    try:
+        saved = json.loads(meta_path.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return None, f"{STEM_META_NAME} がない、または読めません"
+    if saved != meta:
+        return None, "入力ファイル（サイズ・更新時刻・--start/--end）が保存時と違います"
+    try:
+        wav_duration_seconds(stem)
+    except InputValidationError:
+        return None, "保存済みのベース音源（bass.wav）が壊れています"
+    return stem, None
 
 
 def write_debug_files(
