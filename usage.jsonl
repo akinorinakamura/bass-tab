@@ -561,3 +561,4 @@
 {"kind": "usage", "role": "reviewer", "cost": 0.0865806, "tokens": 17878, "turns": 3, "ok": true, "limit_hit": false, "subtype": "success", "ref": "issue#231", "run": "https://github.com/akinorinakamura/bass-tab/actions/runs/50828515464", "ts": "2026-12-21T15:04:28Z"}
 {"kind": "merge", "pr": 233, "title": "[agent] #231 [指摘] 音量チェックが全サンプルを純Pythonで走査", "run": "https://github.com/akinorinakamura/bass-tab/actions/runs/50828515464", "ts": "2026-12-21T15:04:43Z"}
 {"kind": "usage", "role": "proposer", "cost": 0.10594220000000001, "tokens": 18348, "turns": 5, "ok": true, "limit_hit": false, "subtype": "success", "ref": "propose", "run": "https://github.com/akinorinakamura/bass-tab/actions/runs/50829471356", "ts": "2026-12-21T15:05:55Z"}
+{"kind": "auto_approve", "issue": 234, "run": "https://github.com/akinorinakamura/bass-tab/actions/runs/50829471356", "ts": "2026-12-21T15:06:00Z"}
