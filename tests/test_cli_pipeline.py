@@ -921,3 +921,51 @@ def test_low_volume_warning_levels(tmp_path):
     flac = tmp_path / "c.flac"
     flac.write_bytes(b"fLaC" + b"\x00" * 64)
     assert audio_input.low_volume_warning(flac) is None  # WAV以外は測らない
+
+
+def _write_long_wav(path, width, amplitude, frames):
+    """長い疑似WAV（width=2/3 は PCM、4 は 32bit PCM）。値は一定の矩形波で、読む量の検証用。"""
+    top = (1 << (8 * width - 1)) - 1
+    v = int(amplitude * top)
+    pattern = v.to_bytes(width, "little", signed=True) + (-v).to_bytes(width, "little", signed=True)
+    with wave.open(str(path), "wb") as w:
+        w.setnchannels(2)
+        w.setsampwidth(width)
+        w.setframerate(44100)
+        w.writeframes(pattern * frames)
+    return path
+
+
+@pytest.mark.parametrize("width", [2, 3, 4])
+def test_measure_wav_levels_long_file_reads_bounded_samples(tmp_path, width, monkeypatch):
+    frames = 44100 * 60  # 1分（窓の合計より十分長い）
+    path = _write_long_wav(tmp_path / "long.wav", width, 0.5, frames)
+    read_samples = []
+    real = audio_input._iter_float_samples
+
+    def counting(p):
+        for chunk in real(p):
+            read_samples.append(len(chunk))
+            yield chunk
+
+    monkeypatch.setattr(audio_input, "_iter_float_samples", counting)
+    rms, peak = audio_input.measure_wav_levels(path)
+    assert rms == pytest.approx(0.5, abs=0.01)
+    assert peak == pytest.approx(0.5, abs=0.01)
+    limit = audio_input.LEVEL_WINDOW_COUNT * audio_input.LEVEL_WINDOW_FRAMES * 2  # ステレオ
+    assert sum(read_samples) <= limit
+    assert sum(read_samples) < frames * 2 / 4  # 全サンプルは走査しない
+    assert audio_input.low_volume_warning(path) is None
+
+
+def test_measure_wav_levels_long_silent_file_warns(tmp_path):
+    path = _write_long_wav(tmp_path / "silent.wav", 2, 0.0, 44100 * 60)
+    assert audio_input.low_volume_warning(path) == audio_input.WARNING_LOW_VOLUME
+
+
+def test_level_windows_short_file_is_fully_read():
+    assert audio_input._level_windows(1000) == [(0, 1000)]
+    windows = audio_input._level_windows(10_000_000)
+    assert len(windows) == audio_input.LEVEL_WINDOW_COUNT
+    assert windows[0][0] == 0
+    assert windows[-1][0] + windows[-1][1] == 10_000_000
