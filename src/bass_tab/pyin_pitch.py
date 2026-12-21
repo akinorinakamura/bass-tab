@@ -150,12 +150,14 @@ def segment_notes(
     hop_seconds: float,
     min_duration: float = DEFAULT_MIN_DURATION,
     confidences: Sequence[float] | None = None,
+    velocities: Sequence[float] | None = None,
 ) -> tuple[list[Note], list[Note]]:
     """フレームごとの MIDI 番号（None = 音なし）を音符に区切る（純粋関数）。
 
     MIDI 番号が変わった所、またはオンセットのフレームで区切る。
     ``(min_duration 以上の音符, 短い断片も含む全ての音符)`` を返す。
     ``confidences``（フレームごとの有声確率）を渡すと、各音符の confidence に区間の平均（0〜1）を入れる。
+    ``velocities``（フレームごとの RMS 音量）を渡すと、各音符の velocity に区間の平均を入れる。
     """
     onsets = set(onset_frames)
     segments: list[Note] = []
@@ -168,7 +170,13 @@ def segment_notes(
             if confidences is not None:
                 vals = [min(1.0, max(0.0, float(c))) if math.isfinite(c) else 0.0 for c in confidences[cur_start:i]]
                 conf = sum(vals) / len(vals) if vals else None
-            segments.append(Note(cur_start * hop_seconds, (i - cur_start) * hop_seconds, cur_midi, conf))
+            velocity = None
+            if velocities is not None:
+                frames = velocities[cur_start:i]
+                velocity = sum(frames) / len(frames) if frames else None
+            segments.append(
+                Note(cur_start * hop_seconds, (i - cur_start) * hop_seconds, cur_midi, conf, velocity)
+            )
             cur_midi = None
         if cur_midi is None and m is not None:
             cur_midi, cur_start = m, i
@@ -252,7 +260,8 @@ def detect_notes(
     onsets = [int(f) for f in np.atleast_1d(onset_frames)]
     confidences = None if voiced_prob is None else [float(voiced_prob[i]) for i in range(n)]
     return segment_notes(
-        smooth_midis(midis, onset_frames=onsets), onsets, HOP_LENGTH / sr, min_duration, confidences
+        smooth_midis(midis, onset_frames=onsets), onsets, HOP_LENGTH / sr, min_duration, confidences,
+        [float(v) for v in rms[:n]],
     )
 
 

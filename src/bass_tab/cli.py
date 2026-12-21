@@ -49,7 +49,7 @@ from .fingering import assign_fingering, find_hard_passages
 from .models import DEFAULT_MAX_FRET, STANDARD_TUNING, STRING_COUNT_PRESETS, TUNING_PRESETS, parse_tuning, string_names_for
 from .mono_trim import trim_overlaps
 from .octave_fix import fix_isolated_octave_jumps
-from .quality import compute_quality, format_quality_warning
+from .quality import compute_quality, drop_quiet_notes, format_quality_warning
 from .separate import SeparationError, separated_bass
 from .tempo import MAX_BPM, MIN_BPM, check_tempo, detect_tempo, format_tempo_warning, is_valid_bpm
 from .transcribe import (
@@ -431,6 +431,7 @@ class PipelineConfig:
     bpm: float | None = None  # None = 自動検出
     engine: str = DEFAULT_ENGINE
     min_confidence: float = 0.0
+    min_velocity_ratio: float | None = None  # None = 音量では除かない
     min_note_ms: float | None = None  # None = 既定（DEFAULT_MIN_DURATION）
     tuning: tuple | None = None  # None = 標準4弦
     max_fret: int | None = None
@@ -464,6 +465,7 @@ class PipelineResult:
     stem_reused: bool = False
     trimmed_bars: int = 0  # --trim で除いた先頭の空小節の数
     overlap_trimmed: int = 0  # --mono で切り詰めたノートの数
+    quiet_removed_count: int = 0  # --min-velocity-ratio で除いたノートの数
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -524,6 +526,13 @@ def build_parser() -> argparse.ArgumentParser:
         metavar="X",
         help="音の確からしさ（0〜1）がこれ未満のノートを除く（既定: %(default)s = 除かない。"
         "確からしさは pYIN 方式のときだけ付く）",
+    )
+    parser.add_argument(
+        "--min-velocity-ratio",
+        type=_positive_finite_float,
+        metavar="R",
+        help="音量が曲全体の中央値の R 倍未満のノートを除く（0 より大きい数。例: 0.3）。"
+        "省略時は除かない。音量の分からないノート（--from-notes で読んだもの）は残す",
     )
     parser.add_argument(
         "--min-note-ms",
@@ -778,6 +787,7 @@ def _build_config(args) -> PipelineConfig:
         bpm=args.bpm,
         engine=args.engine,
         min_confidence=args.min_confidence,
+        min_velocity_ratio=args.min_velocity_ratio,
         min_note_ms=args.min_note_ms,
         tuning=tuning,
         max_fret=args.max_fret,
@@ -920,6 +930,9 @@ def run_pipeline(
             raise _Exit(code)
 
     notes, low_confidence_count = drop_low_confidence(notes, config.min_confidence)
+    quiet_removed_count = 0
+    if config.min_velocity_ratio is not None:
+        notes, quiet_removed_count = drop_quiet_notes(notes, config.min_velocity_ratio)
 
     effective_tuning = tuning if tuning is not None else STANDARD_TUNING
     effective_max_fret = config.max_fret if config.max_fret is not None else DEFAULT_MAX_FRET
@@ -1040,6 +1053,7 @@ def run_pipeline(
         stem_reused=bool(reused),
         trimmed_bars=trimmed_bars,
         overlap_trimmed=overlap_trimmed,
+        quiet_removed_count=quiet_removed_count,
     )
 
 
@@ -1115,6 +1129,7 @@ def _report(res: PipelineResult, config: PipelineConfig) -> None:
             octave_jump_fixed_count=res.octave_jump_fixed,
             too_short_count=res.stats.too_short,
             overlap_trimmed_count=res.overlap_trimmed,
+            quiet_removed_count=res.quiet_removed_count,
             timings=res.timings,
             stem_reused=res.stem_reused,
         ),
