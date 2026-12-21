@@ -254,3 +254,53 @@ def test_bad_csv_reports_line_and_column(tmp_path, forbidden, capsys, content, e
     err = capsys.readouterr().err
     assert all(e in err for e in expected)
     assert "Traceback" not in err
+
+
+# --- JSON入力: bpm・拍子・調弦をJSONから既定値として使う ---
+
+FIVE_STRING = (23, 28, 33, 38, 43)
+LOW_B = [Note(start=0.0, duration=0.5, midi=24), Note(start=0.5, duration=0.5, midi=33)]
+
+
+def _json(tmp_path, notes=LOW_B, bpm=90.0, bpb=3, unit=4, tuning=FIVE_STRING):
+    from bass_tab.notes_io import NotesDocument, write_notes_json
+
+    p = tmp_path / "n.json"
+    write_notes_json(p, NotesDocument(list(notes), bpm, bpb, unit, tuning))
+    return p
+
+
+def test_json_tuning_bpm_time_signature_used_by_default(tmp_path, forbidden):
+    p = _json(tmp_path)
+    out = tmp_path / "out.txt"
+    assert cli.main(["--from-notes", str(p), "-o", str(out), "-q"]) == 0
+    text = out.read_text(encoding="utf-8")
+    assert "BPM: 90" in text
+    assert "拍子: 3/4" in text
+    assert "B0" in text  # 5弦のTAB（低いBの弦がある）
+    r = cli.assign_fingering(LOW_B, tuning=FIVE_STRING)
+    assert not r.unplayable
+
+
+def test_json_cli_values_override_with_warning(tmp_path, forbidden, capsys):
+    p = _json(tmp_path, notes=NOTES)
+    out = tmp_path / "out.txt"
+    args = ["--from-notes", str(p), "--bpm", "120", "--time-signature", "4/4", "--tuning", "E1,A1,D2,G2"]
+    assert cli.main([*args, "-o", str(out), "-q"]) == 0
+    err = capsys.readouterr().err
+    assert err.count("警告") == 3
+    text = out.read_text(encoding="utf-8")
+    assert "BPM: 120" in text
+    assert "拍子: 4/4" in text
+
+
+def test_json_matching_cli_values_no_warning(tmp_path, forbidden, capsys):
+    p = _json(tmp_path, notes=NOTES, tuning=(28, 33, 38, 43), bpb=4)
+    out = tmp_path / "out.txt"
+    assert cli.main(["--from-notes", str(p), "--bpm", "90", "-o", str(out), "-q"]) == 0
+    assert "警告" not in capsys.readouterr().err
+
+
+def test_csv_still_requires_bpm_and_ignores_json_defaults(notes_csv, forbidden, capsys):
+    assert cli.main(["--from-notes", str(notes_csv)]) == cli.EXIT_USAGE
+    assert "--bpm" in capsys.readouterr().err
