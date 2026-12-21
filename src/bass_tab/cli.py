@@ -1135,7 +1135,7 @@ def _process_one(args, config: PipelineConfig, stack: contextlib.ExitStack) -> N
     _report(res, config)
 
 
-def _plan_batch(args) -> list[tuple[str, Path]]:
+def _plan_batch(args, config: PipelineConfig | None = None) -> list[tuple[str, Path]]:
     """複数入力の (入力, 出力パス) を決める。処理前に検証し、不正なら _Exit。"""
     if args.debug_dir:
         raise _fail("入力を複数指定したときは --debug-dir は使えません（1曲ずつ指定してください）")
@@ -1155,11 +1155,28 @@ def _plan_batch(args) -> list[tuple[str, Path]]:
             raise _fail(f"出力ファイル名が衝突します: {name}（{seen[name]} と {item}）", EXIT_OUTPUT_DEST)
         seen[name] = item
         plan.append((item, out_dir / name))
+    # 重い処理を始める前に、全曲の入力と出力先をまとめて検証する
+    max_size = config.max_size if config is not None else DEFAULT_MAX_SIZE_BYTES
+    problems: list[str] = []
+    code = EXIT_OUTPUT_DEST
+    for item, out_path in plan:
+        try:
+            input_path = validate_audio_path(item, max_size_bytes=max_size)
+        except InputValidationError as e:
+            problems.append(f"{item}: {e}")
+            code = EXIT_INPUT_FILE
+            continue
+        try:
+            validate_output_path(out_path, input_path=input_path, force=args.force)
+        except InputValidationError as e:
+            problems.append(f"{item}: {e}")
+    if problems:
+        raise _fail("処理を始める前に問題が見つかりました:\n  " + "\n  ".join(problems), code)
     return plan
 
 
 def _run_batch(args, config: PipelineConfig) -> int:
-    plan = _plan_batch(args)
+    plan = _plan_batch(args, config)
     config = replace(config, midi_output=args.format == "mid")
     succeeded = 0
     failed: list[str] = []
