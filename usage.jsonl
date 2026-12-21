@@ -545,3 +545,4 @@
 {"kind": "merge", "pr": 227, "title": "[agent] #224 [提案] ノートの最大同時発音数を超える重なりの整理", "run": "https://github.com/akinorinakamura/bass-tab/actions/runs/50826293950", "ts": "2026-12-21T14:51:05Z"}
 {"kind": "usage", "role": "developer", "cost": 0.126703, "tokens": 22914, "turns": 9, "ok": true, "limit_hit": false, "subtype": "success", "ref": "issue#225", "run": "https://github.com/akinorinakamura/bass-tab/actions/runs/50826293950", "ts": "2026-12-21T14:51:39Z"}
 {"kind": "usage", "role": "reviewer", "cost": 0.0761301, "tokens": 15261, "turns": 4, "ok": true, "limit_hit": false, "subtype": "success", "ref": "issue#225", "run": "https://github.com/akinorinakamura/bass-tab/actions/runs/50826293950", "ts": "2026-12-21T14:52:00Z"}
+{"kind": "merge", "pr": 228, "title": "[agent] #225 [提案] ノートJSON/CSV入力の往復一致テスト", "run": "https://github.com/akinorinakamura/bass-tab/actions/runs/50826293950", "ts": "2026-12-21T14:52:16Z"}
