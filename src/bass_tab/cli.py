@@ -49,6 +49,7 @@ from .fingering import assign_fingering, find_hard_passages
 from .models import DEFAULT_MAX_FRET, STANDARD_TUNING, STRING_COUNT_PRESETS, TUNING_PRESETS, parse_tuning, string_names_for
 from .mono_trim import trim_overlaps
 from .octave_fix import fix_isolated_octave_jumps
+from .quality import compute_quality, format_quality_warning
 from .separate import SeparationError, separated_bass
 from .tempo import MAX_BPM, MIN_BPM, check_tempo, detect_tempo, format_tempo_warning, is_valid_bpm
 from .transcribe import (
@@ -1077,6 +1078,16 @@ def _report(res: PipelineResult, config: PipelineConfig) -> None:
     )
     if hard_message:
         print(hard_message, file=sys.stderr)  # 警告なので quiet でも出す
+    quality_message = format_quality_warning(
+        compute_quality(
+            res.notes,
+            out_of_range=res.stats.out_of_range,
+            low_confidence=res.low_confidence_count,
+            too_short=res.stats.too_short,
+        )
+    )
+    if quality_message:
+        print(quality_message, file=sys.stderr)  # 警告なので quiet でも出す
     if config.quiet:
         return
     midis = [a.note.midi for a in assignments]
