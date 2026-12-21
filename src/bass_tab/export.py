@@ -208,6 +208,7 @@ def to_text_tab(
     transpose: int = 0,
     bpm_manual: bool = False,
     trim_bars: int = 0,
+    collapse_rests: bool = True,
 ) -> str:
     """割り当て結果を ASCII TAB（高い弦から順）に変換する。先頭に「#」のヘッダ行（BPM・拍子・調弦）を付ける。
 
@@ -222,6 +223,8 @@ def to_text_tab(
     （同じ弦の次の音の手前まで。False なら従来と同じ出力）。
     ``grid`` は量子化の細かさ（全音符の分割数。8・12・16。既定 16）。
     ``trim_bars`` は先頭から取り除く空小節の数（0 なら従来どおり。ノートがある小節までを上限に丸める）。
+    ``collapse_rests`` が True のとき、2小節以上続く空小節を「(N小節休み)」の1行にまとめる
+    （小節番号は元のまま）。前の小節から音が伸びている小節と、割当不可の音がある小節は空とみなさない。
     音のない拍の頭の列は、先頭の「-」が「.」になる（6/8 などの複合拍子は付点4分ごと）。
     """
     _validate(bpm, beats_per_bar, beat_unit, max_width, grid)
@@ -324,10 +327,36 @@ def to_text_tab(
             chunks.append((str(i + 1) if c0 == 0 else "", texts))
         pieces_of_bars.append(chunks)
 
-    lines_of_pieces: list[list[Piece]] = []
+    # まとめてよい空小節。「=」を表示しない設定でも、音が伸びている小節は休みにしない
+    empty_bars: set[int] = set()
+    if collapse_rests:
+        empty_bars = set(range(n_bars))
+        sounding = [(s, lengths[id(a)]) for s, a in placed]
+        for n in skipped:
+            first, length = quantize_note(n.start, n.duration, bpm, offset, beats, grid)
+            sounding.append((first + shift - max(trim_bars, 0) * steps_per_bar, length))
+        for first, length in sounding:
+            last_bar = min((first + length - 1) // steps_per_bar, n_bars - 1)
+            empty_bars.difference_update(range(max(first // steps_per_bar, 0), last_bar + 1))
+
+    # 要素は、1行に並べる小節の断片のリストか、まとめた休みの行（文字列）
+    lines_of_pieces: list[list[Piece] | str] = []
     cur: list[Piece] = []
     width = prefix
-    for pieces in pieces_of_bars:
+    i = 0
+    while i < len(pieces_of_bars):
+        rest_end = i
+        while rest_end in empty_bars:
+            rest_end += 1
+        if rest_end - i >= 2:
+            if cur:
+                lines_of_pieces.append(cur)
+            lines_of_pieces.append(f"({rest_end - i}小節休み)")
+            cur, width = [], prefix
+            i = rest_end
+            continue
+        pieces = pieces_of_bars[i]
+        i += 1
         if len(pieces) > 1:
             # 分割する小節は、前の行を閉じて断片ごとに1行を使う
             if cur:
@@ -346,6 +375,9 @@ def to_text_tab(
 
     out: list[str] = [format_header(bpm, beats_per_bar, beat_unit, tuning, bpm_auto, transpose, bpm_manual)]
     for group in lines_of_pieces:
+        if isinstance(group, str):
+            out.extend([group, ""])
+            continue
         # 小節番号行（1始まり）。各小節の先頭の列の上に置く。次の番号と重ならないよう小節幅に収める
         number_line = " " * prefix
         for label, texts in group:

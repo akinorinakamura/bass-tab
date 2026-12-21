@@ -143,7 +143,7 @@ def test_bpm_error_does_not_drift_with_beat_times():
     # 固定グリッドだと後ろの音は大きくずれる
     fixed_steps = [round((n.note.start - 1.0) / 0.125) for n in notes]
     assert fixed_steps[-1] != 296 * 4
-    text = to_text_tab(notes, bpm=120, beat_times=beats, max_width=100000)
+    text = to_text_tab(notes, bpm=120, beat_times=beats, max_width=100000, collapse_rests=False)
     row = rows(text)[3].split("|", 1)[1]
     flat = row.replace("|", "")
     cols = [i // 2 for i, ch in enumerate(flat) if ch not in "-."]
@@ -678,3 +678,51 @@ def test_width_40_split_bar_ends_with_bar_line_on_last_piece():
 def test_default_width_unchanged_for_normal_bars():
     notes = [TabNote(i * 2.0, 28, 0, 1) for i in range(4)]
     assert ">" not in to_text_tab(notes, bpm=120)
+
+
+# --- 連続する空小節のまとめ表示 ---
+# bpm=120, 4/4 → 1小節 2秒
+
+
+def test_consecutive_empty_bars_are_collapsed_and_numbers_kept():
+    notes = [TabNote(0.0, 28, 0, 1), TabNote(8.0, 28, 0, 3)]  # 1小節目と5小節目
+    out = to_text_tab(notes, bpm=120, max_width=1000)
+    lines = out.splitlines()
+    assert lines.count("(3小節休み)") == 1
+    assert [l.split() for l in number_lines(out) if not l.startswith("(")] == [["1"], ["5"]]
+    assert lines.index("(3小節休み)") < lines.index("  5")
+    assert sum(l.count("|") - 1 for l in rows(out) if l.startswith("E|")) == 2
+
+
+def test_single_empty_bar_is_not_collapsed():
+    notes = [TabNote(0.0, 28, 0, 1), TabNote(4.0, 28, 0, 3)]  # 2小節目だけ空
+    out = to_text_tab(notes, bpm=120, max_width=1000)
+    assert "小節休み" not in out
+    assert number_lines(out)[0].split() == ["1", "2", "3"]
+
+
+def test_leading_empty_bars_are_collapsed():
+    out = to_text_tab([TabNote(4.0, 28, 0, 1)], bpm=120)
+    assert out.splitlines()[1] == "(2小節休み)"
+    assert number_lines(out)[-1].split() == ["3"]
+
+
+def test_collapse_rests_false_shows_all_bars():
+    notes = [TabNote(0.0, 28, 0, 1), TabNote(8.0, 28, 0, 3)]
+    out = to_text_tab(notes, bpm=120, max_width=1000, collapse_rests=False)
+    assert "小節休み" not in out
+    assert number_lines(out)[0].split() == ["1", "2", "3", "4", "5"]
+
+
+@pytest.mark.parametrize("show_duration", [False, True])
+def test_bars_covered_by_long_note_are_not_rests(show_duration):
+    notes = [Assignment(Note(0.0, 6.0, 28), 4, 0), TabNote(12.0, 28, 0, 3)]  # 1〜3小節目は鳴っている
+    out = to_text_tab(notes, bpm=120, max_width=1000, show_duration=show_duration)
+    assert "(3小節休み)" in out  # 4〜6小節目
+    assert number_lines(out)[0].split() == ["1", "2", "3"]
+
+
+def test_bar_with_unplayable_note_is_not_rest():
+    notes = [TabNote(0.0, 28, 0, 1), TabNote(8.0, 28, 0, 3)]
+    out = to_text_tab(notes, unplayable=[Note(4.0, 0.1, 20)], bpm=120, max_width=1000)
+    assert "小節休み" not in out  # 2小節目と4小節目は1小節ずつの空き
