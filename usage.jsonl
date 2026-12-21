@@ -594,3 +594,4 @@
 {"kind": "refill", "mode": "propose", "created": 3, "run": "https://github.com/akinorinakamura/bass-tab/actions/runs/50833163077", "ts": "2026-12-21T15:24:14Z"}
 {"kind": "usage", "role": "developer", "cost": 0.2104746, "tokens": 36370, "turns": 16, "ok": true, "limit_hit": false, "subtype": "success", "ref": "issue#243", "run": "https://github.com/akinorinakamura/bass-tab/actions/runs/50833461469", "ts": "2026-12-21T15:26:10Z"}
 {"kind": "usage", "role": "reviewer", "cost": 0.0803137, "tokens": 16383, "turns": 4, "ok": true, "limit_hit": false, "subtype": "success", "ref": "issue#243", "run": "https://github.com/akinorinakamura/bass-tab/actions/runs/50833461469", "ts": "2026-12-21T15:26:30Z"}
+{"kind": "merge", "pr": 246, "title": "[agent] #243 [提案] ノートの手動編集用に確認しやすいTAB↔CSV往復", "run": "https://github.com/akinorinakamura/bass-tab/actions/runs/50833461469", "ts": "2026-12-21T15:26:45Z"}
