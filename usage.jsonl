@@ -603,3 +603,4 @@
 {"kind": "usage", "role": "reviewer", "cost": 0.0832855, "tokens": 17035, "turns": 4, "ok": true, "limit_hit": false, "subtype": "success", "ref": "issue#245", "run": "https://github.com/akinorinakamura/bass-tab/actions/runs/50834048416", "ts": "2026-12-21T15:31:47Z"}
 {"kind": "merge", "pr": 248, "title": "[agent] #245 [提案] ベース以外の音が多い曲向けの検出結果の自己診断", "run": "https://github.com/akinorinakamura/bass-tab/actions/runs/50834048416", "ts": "2026-12-21T15:32:03Z"}
 {"kind": "usage", "role": "proposer", "cost": 0.08332600000000001, "tokens": 17167, "turns": 2, "ok": true, "limit_hit": false, "subtype": "success", "ref": "propose", "run": "https://github.com/akinorinakamura/bass-tab/actions/runs/50874424734", "ts": "2026-12-21T18:55:33Z"}
+{"kind": "auto_approve", "issue": 249, "run": "https://github.com/akinorinakamura/bass-tab/actions/runs/50874424734", "ts": "2026-12-21T18:55:39Z"}
