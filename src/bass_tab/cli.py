@@ -45,6 +45,7 @@ from .export import (
 )
 from .fingering import assign_fingering, find_hard_passages
 from .models import DEFAULT_MAX_FRET, STANDARD_TUNING, STRING_COUNT_PRESETS, TUNING_PRESETS, parse_tuning, string_names_for
+from .mono_trim import trim_overlaps
 from .octave_fix import fix_isolated_octave_jumps
 from .preview import to_wav_bytes
 from .separate import SeparationError, separated_bass
@@ -423,6 +424,7 @@ class PipelineConfig:
     fold_octave: bool = False
     no_separate: bool = False
     trim: bool = False  # True のとき、最初のノートより前の空小節をTABから除く
+    mono: bool = False  # True のとき、重なるノートを後続の開始で切り詰める
     reuse_stem: bool = False  # --debug-dir の保存済みベース音源を、元の音源が同じときだけ再利用する
     max_size: int = DEFAULT_MAX_SIZE_BYTES
     midi_output: bool = False  # True のとき、TAB の代わりに MIDI バイト列を作る
@@ -445,6 +447,7 @@ class PipelineResult:
     timings: dict = field(default_factory=dict)
     stem_reused: bool = False
     trimmed_bars: int = 0  # --trim で除いた先頭の空小節の数
+    overlap_trimmed: int = 0  # --mono で切り詰めたノートの数
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -578,6 +581,12 @@ def build_parser() -> argparse.ArgumentParser:
         action="store_true",
         help="最初のノートが入る小節の前にある空小節をTABから除き、先頭から詰める（テキストTABのみ。MIDIは変えない）。"
         "BPMは変わらず、小節番号は詰めた後の番号になる。除いた小節数は要約に出す",
+    )
+    parser.add_argument(
+        "--mono",
+        action="store_true",
+        help="時間が重なるノートを、後から始まるノートの開始で前のノートを切って整理する"
+        "（同時に始まるノート＝和音は切らない）。省略時は整理しない。切り詰めた件数は要約に出す",
     )
     parser.add_argument(
         "--no-separate",
@@ -741,6 +750,7 @@ def _build_config(args) -> PipelineConfig:
         fold_octave=args.fold_octave,
         no_separate=args.no_separate,
         trim=args.trim,
+        mono=args.mono,
         reuse_stem=args.reuse_stem,
         max_size=int(args.max_size_mb * 1024 * 1024),
         midi_output=bool(args.output) and Path(args.output).suffix.lower() in (".mid", ".midi"),
@@ -881,6 +891,10 @@ def run_pipeline(
         if transposed_out:
             print(f"移調: {transposed_out} 音が弾ける音域の外になったため除きました", file=sys.stderr)
 
+    overlap_trimmed = 0
+    if config.mono:
+        notes, overlap_trimmed = trim_overlaps(notes)
+
     if not notes:
         # 終了コードは 0 のまま（TABは出力する）。気づけるように警告だけ出す
         print(WARNING_NO_NOTES, file=sys.stderr)
@@ -982,6 +996,7 @@ def run_pipeline(
         timings=timings,
         stem_reused=bool(reused),
         trimmed_bars=trimmed_bars,
+        overlap_trimmed=overlap_trimmed,
     )
 
 
@@ -1046,6 +1061,7 @@ def _report(res: PipelineResult, config: PipelineConfig) -> None:
             low_confidence_count=res.low_confidence_count,
             octave_jump_fixed_count=res.octave_jump_fixed,
             too_short_count=res.stats.too_short,
+            overlap_trimmed_count=res.overlap_trimmed,
             timings=res.timings,
             stem_reused=res.stem_reused,
         ),
