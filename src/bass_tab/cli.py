@@ -74,6 +74,7 @@ EXIT_USAGE = 2  # 使い方の誤り（オプションの値・組み合わせ�
 EXIT_INPUT_FILE = 3  # 入力ファイルの問題（存在しない・形式・サイズ・中身が不正）
 EXIT_OUTPUT_DEST = 4  # 出力先の問題（既にある・書き込めない）
 EXIT_PROCESSING_FAILED = 5  # 処理中の失敗（分離・音程検出・MIDI化）
+EXIT_DOCTOR_MISSING = 6  # doctor: 必須の依存が足りない
 EXIT_INTERRUPTED = 130  # Ctrl+C（128 + SIGINT）
 
 MESSAGE_INTERRUPTED = "中断しました"
@@ -1162,7 +1163,20 @@ def _run_batch(args, config: PipelineConfig) -> int:
     return EXIT_PROCESSING_FAILED if failed else 0
 
 
+def _run_doctor() -> int:
+    """環境チェック。必須の依存が欠けていれば 0 以外を返す。"""
+    from .doctor import format_report, has_missing_required, run_checks
+
+    results = run_checks()
+    print(format_report(results))
+    return EXIT_DOCTOR_MISSING if has_missing_required(results) else 0
+
+
 def _run(argv: list[str] | None, stack: contextlib.ExitStack) -> int:
+    if argv is None:
+        argv = sys.argv[1:]
+    if argv == ["doctor"]:  # サブコマンド。通常のTAB生成の引数解析には触れない
+        return _run_doctor()
     parser = build_parser()
     args = parser.parse_args(argv)
     if not args.input and not args.from_notes:
