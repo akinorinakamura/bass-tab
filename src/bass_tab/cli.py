@@ -17,6 +17,7 @@ from .audio_input import (
     DEBUG_FILE_NAMES,
     DEFAULT_MAX_SIZE_BYTES,
     InputValidationError,
+    low_volume_warning,
     trimmed_wav,
     validate_audio_path,
     validate_debug_dir,
@@ -852,6 +853,11 @@ def run_pipeline(
     fold_kwargs["stats"] = stats
     if config.min_note_ms is not None:
         fold_kwargs["min_duration"] = config.min_note_ms / 1000
+
+    if notes_from_csv is None:
+        volume_warning = low_volume_warning(work_input)
+        if volume_warning:
+            print(volume_warning, file=sys.stderr)  # 警告なので quiet でも出す
 
     raw_notes: list = []
     silent_regions: list = []

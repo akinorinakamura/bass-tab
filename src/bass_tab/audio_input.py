@@ -237,6 +237,109 @@ def wav_duration_seconds(path: str | os.PathLike[str]) -> float:
         raise InputValidationError(f"入力ファイルを読めません: {path} ({e})") from None
 
 
+# 音量の警告。閾値は誤警告を避けるため保守的にする（ピーク -40dBFS 未満 / RMS -60dBFS 未満）
+LOW_PEAK_THRESHOLD = 0.01
+LOW_RMS_THRESHOLD = 0.001
+WARNING_LOW_VOLUME = (
+    "警告: 音量がとても小さい（または無音の）音源です。ノートが検出されない、"
+    "精度が落ちるなどの可能性があります。音量を上げた音源を試してください"
+)
+
+
+def _iter_float_samples(path: str | os.PathLike[str]) -> Iterator[list[float]] | None:
+    """WAV の全チャンネル混在のサンプル列（-1.0〜1.0 目安）を塊ごとに返す。読めない形式は None。"""
+    info = _read_float_wav_info(path)
+    if info is not None:
+        _, _, bits, offset, size = info
+        typecode = "f" if bits == 32 else "d"
+        width = bits // 8
+
+        def gen_float() -> Iterator[list[float]]:
+            with open(path, "rb") as f:
+                f.seek(offset)
+                remaining = size
+                while remaining >= width:
+                    raw = f.read(min(remaining, 65536 * width))
+                    raw = raw[: len(raw) // width * width]
+                    if not raw:
+                        break
+                    remaining -= len(raw)
+                    samples = array(typecode)
+                    samples.frombytes(raw)
+                    if sys.byteorder == "big":
+                        samples.byteswap()
+                    yield [v if v == v else 0.0 for v in samples]
+
+        return gen_float()
+    try:
+        w = wave.open(str(path), "rb")
+    except (wave.Error, EOFError, OSError):
+        return None
+    width = w.getsampwidth()
+    if width not in (1, 2, 3, 4):
+        w.close()
+        return None
+
+    def gen_pcm() -> Iterator[list[float]]:
+        with w:
+            while True:
+                raw = w.readframes(65536)
+                if not raw:
+                    break
+                raw = raw[: len(raw) // width * width]
+                if width == 1:
+                    yield [(b - 128) / 128 for b in raw]
+                elif width == 2:
+                    s = array("h")
+                    s.frombytes(raw)
+                    if sys.byteorder == "big":
+                        s.byteswap()
+                    yield [v / 32768 for v in s]
+                elif width == 3:
+                    yield [int.from_bytes(raw[i : i + 3], "little", signed=True) / 8388608 for i in range(0, len(raw), 3)]
+                else:
+                    s = array("i")
+                    s.frombytes(raw)
+                    if sys.byteorder == "big":
+                        s.byteswap()
+                    yield [v / 2147483648 for v in s]
+
+    return gen_pcm()
+
+
+def measure_wav_levels(path: str | os.PathLike[str]) -> tuple[float, float] | None:
+    """WAV の (RMS, ピーク) を 0.0〜1.0 目安で返す。WAV以外・読めない形式・空は None。"""
+    if Path(path).suffix.lower() != ".wav":
+        return None
+    try:
+        chunks = _iter_float_samples(path)
+        if chunks is None:
+            return None
+        total = 0
+        square_sum = 0.0
+        peak = 0.0
+        for chunk in chunks:
+            total += len(chunk)
+            square_sum += sum(v * v for v in chunk)
+            peak = max(peak, max(abs(v) for v in chunk))
+    except (OSError, wave.Error, EOFError, struct.error):
+        return None
+    if total == 0:
+        return None
+    return (square_sum / total) ** 0.5, peak
+
+
+def low_volume_warning(path: str | os.PathLike[str]) -> str | None:
+    """音量が極端に小さい（無音を含む）WAVなら警告文、そうでなければ None。"""
+    levels = measure_wav_levels(path)
+    if levels is None:
+        return None
+    rms, peak = levels
+    if peak < LOW_PEAK_THRESHOLD or rms < LOW_RMS_THRESHOLD:
+        return WARNING_LOW_VOLUME
+    return None
+
+
 def check_segment(duration: float, start: float | None, end: float | None) -> tuple[float, float]:
     """開始・終了秒を検証し、(開始, 終了) を返す。None は曲の先頭・末尾。"""
     start_s = 0.0 if start is None else start

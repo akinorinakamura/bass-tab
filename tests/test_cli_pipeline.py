@@ -1,23 +1,32 @@
+import math
+import struct
 import wave
 from pathlib import Path
 
 import pytest
 
-from bass_tab import cli, separate
+from bass_tab import audio_input, cli, separate
 from bass_tab.separate import separate_bass as real_separate_bass  # モック前の本物を保持
 from bass_tab.models import Note
 from bass_tab.tempo import Tempo
 
 
-@pytest.fixture
-def wav(tmp_path):
-    p = tmp_path / "song.wav"
-    with wave.open(str(p), "wb") as w:
+def _write_sine_wav(path, amplitude, frames=800):
+    """合成サイン波のモノラルWAV（amplitude は 0.0〜1.0。0 なら完全な無音）。"""
+    data = b"".join(
+        struct.pack("<h", int(amplitude * 32767 * math.sin(2 * math.pi * 440 * i / 8000))) for i in range(frames)
+    )
+    with wave.open(str(path), "wb") as w:
         w.setnchannels(1)
         w.setsampwidth(2)
         w.setframerate(8000)
-        w.writeframes(b"\x00\x00" * 800)
-    return p
+        w.writeframes(data)
+    return path
+
+
+@pytest.fixture
+def wav(tmp_path):
+    return _write_sine_wav(tmp_path / "song.wav", 0.5)
 
 
 @pytest.fixture
@@ -882,3 +891,33 @@ def test_cli_tempo_warning_suppressed_by_quiet_and_bpm(wav, tmp_root, mocks, mon
     assert "テンポが一定でない" not in capsys.readouterr().err
     assert cli.main([str(wav), "--bpm", "120"]) == 0
     assert "テンポが一定でない" not in capsys.readouterr().err
+
+
+def test_normal_volume_has_no_volume_warning(wav, tmp_root, mocks, capsys):
+    assert cli.main([str(wav)]) == 0
+    assert audio_input.WARNING_LOW_VOLUME not in capsys.readouterr().err
+
+
+@pytest.mark.parametrize("amplitude", [0.002, 0.0])
+@pytest.mark.parametrize("extra", [[], ["--quiet"]])
+def test_low_volume_warns_even_when_quiet(tmp_path, tmp_root, mocks, capsys, amplitude, extra):
+    src = _write_sine_wav(tmp_path / "quiet.wav", amplitude)
+    assert cli.main([str(src), "-o", str(tmp_path / "o.txt"), *extra]) == 0
+    assert audio_input.WARNING_LOW_VOLUME in capsys.readouterr().err
+
+
+def test_silent_wav_keeps_no_notes_warning(tmp_path, tmp_root, mocks, monkeypatch, capsys):
+    monkeypatch.setattr(cli, "transcribe", lambda p, max_size_bytes=None, engine=None, **kw: [])
+    src = _write_sine_wav(tmp_path / "silent.wav", 0.0)
+    assert cli.main([str(src), "-o", str(tmp_path / "o.txt"), "--quiet"]) == 0
+    err = capsys.readouterr().err
+    assert audio_input.WARNING_LOW_VOLUME in err
+    assert cli.WARNING_NO_NOTES in err
+
+
+def test_low_volume_warning_levels(tmp_path):
+    assert audio_input.low_volume_warning(_write_sine_wav(tmp_path / "a.wav", 0.5)) is None
+    assert audio_input.low_volume_warning(_write_sine_wav(tmp_path / "b.wav", 0.002)) == audio_input.WARNING_LOW_VOLUME
+    flac = tmp_path / "c.flac"
+    flac.write_bytes(b"fLaC" + b"\x00" * 64)
+    assert audio_input.low_volume_warning(flac) is None  # WAV以外は測らない
