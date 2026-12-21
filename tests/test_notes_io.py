@@ -44,6 +44,10 @@ def test_round_trip(tmp_path):
         (lambda d: d["notes"][0].update(midi=True), "notes[0].midi"),
         (lambda d: d["notes"][0].update(duration=0), "notes[0].duration"),
         (lambda d: d["notes"][0].update(confidence=2), "notes[0].confidence"),
+        (lambda d: d.update(bpm=10**400), "bpm"),
+        (lambda d: d["notes"][0].update(start=10**400), "notes[0].start"),
+        (lambda d: d["notes"][0].update(duration=10**400), "notes[0].duration"),
+        (lambda d: d["notes"][0].update(confidence=10**400), "notes[0].confidence"),
     ],
 )
 def test_invalid_reports_field(mutate, field):
@@ -79,6 +83,15 @@ def test_from_notes_invalid_json_exits_nonzero(tmp_path, capsys):
     p.write_text(json.dumps(d), encoding="utf-8")
     assert cli.main(["--from-notes", str(p), "--bpm", "100", "-q"]) != 0
     assert "version" in capsys.readouterr().err
+
+
+def test_from_notes_huge_int_exits_nonzero(tmp_path, capsys):
+    p = tmp_path / "n.json"
+    d = _valid()
+    d["bpm"] = 10**400
+    p.write_text(json.dumps(d), encoding="utf-8")
+    assert cli.main(["--from-notes", str(p), "-q"]) != 0
+    assert "bpm" in capsys.readouterr().err
 
 
 def test_debug_files_include_json(tmp_path):
