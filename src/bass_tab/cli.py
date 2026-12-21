@@ -620,8 +620,8 @@ def _check_from_notes_conflicts(args) -> None:
     conflict = None
     if args.input:
         conflict = "input と --from-notes は同時に指定できません"
-    elif args.bpm is None:
-        conflict = "--from-notes のときは --bpm が必須です"
+    elif args.bpm is None and not _is_notes_json(args.from_notes):
+        conflict = "--from-notes のときは --bpm が必須です（JSON形式なら、ファイル内のBPMを使うので省略できます）"
     elif args.debug_dir:
         conflict = "--from-notes と --debug-dir は同時に指定できません"
     elif args.start is not None or args.end is not None:
@@ -630,6 +630,28 @@ def _check_from_notes_conflicts(args) -> None:
         conflict = "--from-notes と --no-separate は同時に指定できません"
     if conflict:
         raise _fail(conflict)
+
+
+def _is_notes_json(path) -> bool:
+    return Path(str(path)).suffix.lower() == ".json"
+
+
+def _load_notes_doc(args):
+    """--from-notes がJSONなら読み込んで返す（BPM・拍子・調弦の既定値に使う）。CSVなら None。"""
+    if not args.from_notes or not _is_notes_json(args.from_notes):
+        return None
+    try:
+        path = validate_notes_path(args.from_notes, max_size_bytes=int(args.max_size_mb * 1024 * 1024))
+        return read_notes_json(path)
+    except InputValidationError as e:
+        raise _fail(str(e), EXIT_INPUT_FILE) from None
+
+
+def _warn_notes_mismatch(label: str, cli_value, json_value) -> None:
+    print(
+        f"警告: {label} が、ノートJSONの値（{json_value}）と異なります。指定した値（{cli_value}）を使います",
+        file=sys.stderr,
+    )
 
 
 def _resolve_tuning(args) -> tuple | None:
@@ -649,7 +671,7 @@ def _resolve_tuning(args) -> tuple | None:
     return None
 
 
-def _apply_config_file(args) -> None:
+def _apply_config_file(args, doc=None) -> None:
     """設定ファイルの値を、CLIで指定されなかった項目の既定値として args に入れる。不正なら _Exit。"""
     try:
         values, _path = load_settings(args.config)
@@ -663,7 +685,8 @@ def _apply_config_file(args) -> None:
     if args.grid is None:
         args.grid = values.get("grid", DEFAULT_GRID)
     if args.time_signature is None:
-        args.time_signature = values.get("time_signature", "4/4")
+        default_ts = f"{doc.beats_per_bar}/{doc.beat_unit}" if doc is not None else "4/4"
+        args.time_signature = values.get("time_signature", default_ts)
         if "time_signature" in values:
             try:
                 parse_time_signature(args.time_signature)
@@ -675,18 +698,34 @@ def _build_config(args) -> PipelineConfig:
     """引数の組み合わせを検証し、パイプライン設定にまとめる。不正なら _Exit。"""
     _check_reuse_stem_conflicts(args)
     _check_from_notes_conflicts(args)
-    _apply_config_file(args)
+    doc = _load_notes_doc(args)
+    args.notes_doc = doc  # _validate_inputs で読み直さないよう持ち回る
+    _apply_config_file(args, doc)
     try:
         beats_per_bar, beat_unit = parse_time_signature(args.time_signature)
     except ValueError as e:
         raise _fail(f"--time-signature が不正です: {e}") from None
+    tuning = _resolve_tuning(args)
+    if doc is not None:
+        # CLI・設定ファイルで明示された値を優先し、省略された項目だけJSONの値を使う
+        if args.bpm is None:
+            args.bpm = doc.bpm
+        elif args.bpm != doc.bpm:
+            _warn_notes_mismatch("--bpm", f"{args.bpm:g}", f"{doc.bpm:g}")
+        if (beats_per_bar, beat_unit) != (doc.beats_per_bar, doc.beat_unit):
+            _warn_notes_mismatch(
+                "拍子", f"{beats_per_bar}/{beat_unit}", f"{doc.beats_per_bar}/{doc.beat_unit}"
+            )
+        if tuning is None:
+            tuning = doc.tuning
+        elif tuning != doc.tuning:
+            _warn_notes_mismatch("調弦", list(tuning), list(doc.tuning))
     if args.grid not in GRIDS:
         raise _fail(f"--grid は {', '.join(map(str, GRIDS))} のどれかで指定してください")
     try:
         check_time_signature_grid(beats_per_bar, beat_unit, args.grid)
     except ValueError as e:
         raise _fail(str(e)) from None
-    tuning = _resolve_tuning(args)
     return PipelineConfig(
         beats_per_bar=beats_per_bar,
         beat_unit=beat_unit,
@@ -757,7 +796,8 @@ def _validate_inputs(args, config: PipelineConfig, stack: contextlib.ExitStack) 
     if args.from_notes:
         try:
             if input_path.suffix.lower() == ".json":
-                notes_from_csv = read_notes_json(input_path).notes
+                doc = getattr(args, "notes_doc", None)
+                notes_from_csv = (doc if doc is not None else read_notes_json(input_path)).notes
             else:
                 notes_from_csv = read_notes_csv(input_path)
         except InputValidationError as e:
