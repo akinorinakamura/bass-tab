@@ -548,3 +548,4 @@
 {"kind": "merge", "pr": 228, "title": "[agent] #225 [提案] ノートJSON/CSV入力の往復一致テスト", "run": "https://github.com/akinorinakamura/bass-tab/actions/runs/50826293950", "ts": "2026-12-21T14:52:16Z"}
 {"kind": "usage", "role": "developer", "cost": 0.26876469999999997, "tokens": 43451, "turns": 21, "ok": true, "limit_hit": false, "subtype": "success", "ref": "issue#226", "run": "https://github.com/akinorinakamura/bass-tab/actions/runs/50827040830", "ts": "2026-12-21T14:55:20Z"}
 {"kind": "usage", "role": "reviewer", "cost": 0.0963421, "tokens": 18738, "turns": 4, "ok": true, "limit_hit": false, "subtype": "success", "ref": "issue#226", "run": "https://github.com/akinorinakamura/bass-tab/actions/runs/50827040830", "ts": "2026-12-21T14:55:53Z"}
+{"kind": "merge", "pr": 229, "title": "[agent] #226 [提案] 入力WAVの音量が極端に小さい場合の警告", "run": "https://github.com/akinorinakamura/bass-tab/actions/runs/50827040830", "ts": "2026-12-21T14:56:13Z"}
