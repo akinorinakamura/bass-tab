@@ -72,6 +72,7 @@ def test_cwd_config_found(base, tmp_path, monkeypatch):
         ("unknown = 1\n", "unknown"),
         ('max_fret = "x"\n', "max_fret"),
         ("grid = 7\n", "grid"),
+        ("max_span = 0\n", "max_span"),
         ('time_signature = "3/5"\n', "time_signature"),
     ],
 )
@@ -86,3 +87,18 @@ def test_missing_explicit_config(base, tmp_path, capsys):
     code, _ = run(base, tmp_path, "--config", str(tmp_path / "none.toml"))
     assert code == cli.EXIT_USAGE
     assert "設定ファイル" in capsys.readouterr().err
+
+
+@pytest.mark.parametrize("value", ["0", "abc", "25"])
+def test_invalid_max_span_exits_with_message(base, tmp_path, capsys, value):
+    with pytest.raises(SystemExit) as e:
+        run(base, tmp_path, "--max-span", value)
+    assert e.value.code != 0
+    err = capsys.readouterr().err
+    assert "max-span" in err and "Traceback" not in err
+
+
+def test_max_span_from_config_same_as_option(base, tmp_path):
+    _, explicit = run(base, tmp_path, "--max-span", "3", name="a.txt")
+    code, text = run(base, tmp_path, "--config", cfg(tmp_path, "max_span = 3\n"), name="b.txt")
+    assert code == 0 and text == explicit
