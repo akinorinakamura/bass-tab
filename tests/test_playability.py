@@ -103,3 +103,19 @@ def test_hard_passages_chord_span_over_limit():
 def test_hard_passages_custom_thresholds():
     notes = [a(40, 4, 2, 0.0), a(45, 4, 7, 1.0)]
     assert len(find_hard_passages(notes, shift_threshold=4)) == 1
+
+
+def test_smaller_max_span_never_increases_wide_passages():
+    from bass_tab.fingering import assign_fingering
+    from bass_tab.models import Note
+
+    notes = []
+    for i, (a, b) in enumerate([(40, 47), (43, 50), (45, 52), (47, 53), (41, 48)]):
+        notes += [Note(i * 1.0, 0.5, a), Note(i * 1.0, 0.5, b)]
+
+    def wide(max_span):
+        result = assign_fingering(notes, max_span=max_span)
+        return sum(1 for p in find_hard_passages(result.assignments, max_span=2) if p.kind == "span")
+
+    counts = [wide(s) for s in (None, 4, 3, 2)]
+    assert counts == sorted(counts, reverse=True)

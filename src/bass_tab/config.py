@@ -11,7 +11,7 @@ from .models import DEFAULT_MAX_FRET, STRING_COUNT_PRESETS, parse_tuning
 
 CONFIG_FILE_NAME = "bass-tab.toml"
 MAX_CONFIG_BYTES = 64 * 1024  # 設定ファイルとしては十分に大きい上限
-KNOWN_KEYS = ("tuning", "strings", "max_fret", "grid", "time_signature")
+KNOWN_KEYS = ("tuning", "strings", "max_fret", "max_span", "grid", "time_signature")
 
 
 class ConfigError(Exception):
@@ -45,6 +45,10 @@ def _validate(values: dict, source: Path) -> dict:
         value = values["max_fret"]
         if not _is_int(value) or not 0 <= value <= DEFAULT_MAX_FRET:
             raise ConfigError(f"設定ファイル {source}: max_fret は 0〜{DEFAULT_MAX_FRET} の整数で指定してください")
+    if "max_span" in values:
+        value = values["max_span"]
+        if not _is_int(value) or not 1 <= value <= DEFAULT_MAX_FRET:
+            raise ConfigError(f"設定ファイル {source}: max_span は 1〜{DEFAULT_MAX_FRET} の整数で指定してください")
     if "grid" in values:
         value = values["grid"]
         if not _is_int(value) or value not in GRIDS:

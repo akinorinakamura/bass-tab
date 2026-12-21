@@ -268,3 +268,57 @@ def test_1000_notes_with_chords_finish_quickly():
     r = assign_fingering(notes)
     assert time.perf_counter() - t0 < 3.0
     assert len(r.assignments) + len(r.unplayable) == len(notes)
+
+
+def _span_of(assignments):
+    frets = [a.fret for a in assignments if a.fret > 0]
+    return max(frets) - min(frets) if frets else 0
+
+
+def _min_possible_span(midis, tuning=(28, 33, 38, 43)):
+    """総当たりで、全音を別々の弦で押さえたときの最小フレット幅。なければ None。"""
+    import itertools
+
+    best = None
+    for strings in itertools.permutations(range(len(tuning)), len(midis)):
+        frets = [m - tuning[s] for m, s in zip(midis, strings)]
+        if any(not 0 <= f <= 24 for f in frets):
+            continue
+        fretted = [f for f in frets if f > 0]
+        span = max(fretted) - min(fretted) if fretted else 0
+        best = span if best is None else min(best, span)
+    return best
+
+
+def test_max_span_none_matches_default():
+    notes = [n(40, 0.0), n(47, 0.0), n(45, 1.0), n(52, 1.0)]
+    assert assign_fingering(notes, max_span=None) == assign_fingering(notes)
+
+
+def test_max_span_picks_narrow_fingering_when_one_exists():
+    import itertools
+
+    for a, b in itertools.combinations(range(28, 60), 2):
+        narrowest = _min_possible_span([a, b])
+        if narrowest is None or narrowest > 3:
+            continue
+        result = assign_fingering([n(a), n(b)], max_span=3)
+        assert not result.unplayable
+        assert _span_of(result.assignments) <= 3, (a, b)
+
+
+def test_max_span_too_small_falls_back_without_error():
+    # 幅が1に収まらない和音でも、例外にならず最小コストの運指を返す
+    notes = [n(40), n(46)]
+    expected = assign_fingering(notes)
+    result = assign_fingering(notes, max_span=1)
+    narrowest = _min_possible_span([40, 46])
+    if narrowest is not None and narrowest <= 1:
+        assert _span_of(result.assignments) <= 1
+    else:
+        assert result == expected
+
+
+def test_max_span_rejects_invalid_value():
+    with pytest.raises(ValueError):
+        assign_fingering([n(40)], max_span=0)

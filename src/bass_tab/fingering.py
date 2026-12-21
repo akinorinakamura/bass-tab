@@ -167,8 +167,22 @@ def _valid(combo: tuple[tuple[int, int], ...]) -> bool:
 Option = dict[int, tuple[int, int]]  # {グループ内の音のindex: (弦, フレット)}
 
 
-def _group_options(group: list[Note], tuning: tuple[int, ...], max_fret: int) -> list[Option]:
+def _span(option: Option) -> int:
+    """候補の押弦フレット幅（開放弦は除く）。"""
+    fretted = [f for _, f in option.values() if f > 0]
+    return max(fretted) - min(fretted) if fretted else 0
+
+
+def _group_options(
+    group: list[Note],
+    tuning: tuple[int, ...],
+    max_fret: int,
+    max_span: int | None = None,
+) -> list[Option]:
     """グループの割り当て候補を返す（Viterbi の状態）。
+
+    ``max_span`` を指定すると、フレット幅がそれ以内の候補があればそれだけに絞る
+    （1つもなければ絞らず、最小コストの候補をそのまま返す）。
 
     押さえられる音数が最大の組み合わせだけを列挙し、状態数が増えすぎないよう
     MAX_OPTIONS_PER_GROUP 個に枝刈りする。弾ける音がなければ空リスト。
@@ -208,6 +222,10 @@ def _group_options(group: list[Note], tuning: tuple[int, ...], max_fret: int) ->
         search(pos + 1, used, picked)
 
     search(0, frozenset(), {})
+    if max_span is not None:
+        narrow = [o for o in found if _span(o) <= max_span]
+        if narrow:
+            found = narrow
     found.sort(key=lambda o: _cost(tuple(o.values()), None))
     return found[:MAX_OPTIONS_PER_GROUP]
 
@@ -254,8 +272,12 @@ def assign_fingering(
     notes: list[Note],
     tuning: tuple[int, ...] = STANDARD_TUNING,
     max_fret: int = DEFAULT_MAX_FRET,
+    max_span: int | None = None,
 ) -> FingeringResult:
     """ノート列に弦・フレットを割り当てる。
+
+    ``max_span``（任意）を指定すると、同時発音のフレット幅がそれ以内に収まる運指を優先する。
+    収まる運指がない同時発音では、これまでどおり最小コストの運指を使う。
 
     曲全体のフレット移動の合計が最小になる候補を、動的計画法（Viterbi）で選ぶ。
     出せない音は例外にせず ``unplayable`` に入れる。
@@ -268,6 +290,8 @@ def assign_fingering(
         raise ValueError("tuning は低い弦から高い弦の昇順で指定してください")
     if max_fret < 0:
         raise ValueError("max_fret は 0 以上にしてください")
+    if max_span is not None and max_span < 1:
+        raise ValueError("max_span は 1 以上にしてください")
     n_strings = len(tuning)
     result = FingeringResult()
     ordered = sorted(notes, key=lambda n: (n.start, n.midi))
@@ -281,7 +305,7 @@ def assign_fingering(
             j += 1
         group = ordered[i:j]
         i = j
-        opts = _group_options(group, tuning, max_fret)
+        opts = _group_options(group, tuning, max_fret, max_span)
         if opts:
             playable_groups.append(group)
             options.append(opts)
