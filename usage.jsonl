@@ -612,3 +612,4 @@
 {"kind": "merge", "pr": 252, "title": "[agent] #249 [提案] テキストTABの空小節を省略・まとめ表示", "run": "https://github.com/akinorinakamura/bass-tab/actions/runs/50886020019", "ts": "2026-12-21T20:00:22Z"}
 {"kind": "usage", "role": "developer", "cost": 0.6012958, "tokens": 104581, "turns": 47, "ok": true, "limit_hit": false, "subtype": "success", "ref": "issue#250", "run": "https://github.com/akinorinakamura/bass-tab/actions/runs/50886020019", "ts": "2026-12-21T20:02:10Z"}
 {"kind": "usage", "role": "reviewer", "cost": 0.1780738, "tokens": 37625, "turns": 5, "ok": true, "limit_hit": false, "subtype": "success", "ref": "issue#250", "run": "https://github.com/akinorinakamura/bass-tab/actions/runs/50886020019", "ts": "2026-12-21T20:02:42Z"}
+{"kind": "merge", "pr": 253, "title": "[agent] #250 [提案] ノートの最大・最小音量による弱音の事前除去", "run": "https://github.com/akinorinakamura/bass-tab/actions/runs/50886020019", "ts": "2026-12-21T20:02:57Z"}
