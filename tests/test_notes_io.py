@@ -143,3 +143,53 @@ def test_debug_files_include_json(tmp_path):
     d = tmp_path / "dbg"
     debug_output.write_debug_files(d, raw=[], notes=NOTES, bpm=100.0, offset=0.0, unplayable_count=0)
     assert read_notes_json(d / "notes_clean.json").notes == NOTES
+
+
+# --- CSV の参考列 bar / beat ---
+
+POS_NOTES = [Note(0.0, 0.4, 33), Note(0.6, 0.4, 40), Note(2.4, 0.4, 38), Note(3.0, 0.4, 35)]
+
+
+def _csv_rows(p):
+    import csv
+
+    with open(p, encoding="utf-8", newline="") as f:
+        return list(csv.DictReader(f))
+
+
+def test_csv_has_bar_and_beat_columns(tmp_path):
+    p = tmp_path / "n.csv"
+    # 100BPM・4/4: 1拍=0.6秒、1小節=2.4秒
+    debug_output.write_notes_clean(p, POS_NOTES, bpm=100.0)
+    rows = _csv_rows(p)
+    assert [(r["bar"], r["beat"]) for r in rows] == [("1", "1.00"), ("1", "2.00"), ("2", "1.00"), ("2", "2.00")]
+
+
+def test_bar_and_beat_for_other_time_signature():
+    # 120BPM・6/8: 8分音符1つ=0.25秒、1小節=1.5秒
+    assert debug_output.bar_and_beat(1.5, 120.0, 6, 8) == (2, pytest.approx(1.0))
+    assert debug_output.bar_and_beat(0.5, 120.0, 6, 8, offset=0.5) == (1, pytest.approx(1.0))
+
+
+def test_csv_round_trip_with_bar_beat_columns(tmp_path):
+    p = tmp_path / "n.csv"
+    debug_output.write_notes_clean(p, POS_NOTES, bpm=100.0)
+    _assert_notes_close(debug_output.read_notes_csv(p), POS_NOTES)
+
+
+def test_csv_with_and_without_bar_beat_read_the_same(tmp_path):
+    a, b = tmp_path / "a.csv", tmp_path / "b.csv"
+    debug_output.write_notes_clean(a, POS_NOTES, bpm=100.0)
+    debug_output.write_notes_clean(b, POS_NOTES)
+    assert "bar" not in b.read_text(encoding="utf-8").splitlines()[0]
+    assert debug_output.read_notes_csv(a) == debug_output.read_notes_csv(b)
+
+
+def test_editing_bar_beat_values_does_not_change_result(tmp_path):
+    p = tmp_path / "n.csv"
+    debug_output.write_notes_clean(p, POS_NOTES, bpm=100.0)
+    before = debug_output.read_notes_csv(p)
+    lines = p.read_text(encoding="utf-8").splitlines()
+    edited = [lines[0]] + [ln.rsplit(",", 2)[0] + ",99,abc" for ln in lines[1:]]
+    p.write_text("\n".join(edited) + "\n", encoding="utf-8")
+    assert debug_output.read_notes_csv(p) == before

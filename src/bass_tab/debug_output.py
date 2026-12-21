@@ -127,10 +127,10 @@ def count_overlapping_pairs(notes: Sequence[Note]) -> int:
     return count
 
 
-def _write_csv(path: Path, rows: list[list]) -> None:
+def _write_csv(path: Path, rows: list[list], header: list[str] = _HEADER) -> None:
     with open(path, "w", encoding="utf-8", newline="") as f:
         w = csv.writer(f)
-        w.writerow(_HEADER)
+        w.writerow(header)
         w.writerows(rows)
 
 
@@ -155,22 +155,47 @@ def _format_confidence(value: float | None) -> str:
     return "" if value is None else f"{value:.3f}"
 
 
-def write_notes_clean(path: Path, notes: Sequence[Note]) -> None:
-    """整理後のノート。強さは整理の過程で失われるため空欄にする。"""
-    _write_csv(
-        path,
-        [
-            [
-                f"{n.start:.3f}",
-                _clean_end(n),
-                n.midi,
-                note_name(n.midi),
-                "",
-                _format_confidence(n.confidence),
-            ]
-            for n in notes
-        ],
-    )
+def bar_and_beat(
+    start: float, bpm: float, beats_per_bar: int = 4, beat_unit: int = 4, offset: float = 0.0
+) -> tuple[int, float]:
+    """開始時刻（秒）→ （小節番号 1始まり, 小節内の拍位置 1始まり）。手直しの目印用の参考値（純粋関数）。
+
+    BPM は4分音符あたりとし、拍は beat_unit 分音符で数える。
+    """
+    beats = (start - offset) * bpm / 60 * beat_unit / 4
+    bar_index = math.floor(beats / beats_per_bar)
+    return bar_index + 1, beats - bar_index * beats_per_bar + 1
+
+
+def write_notes_clean(
+    path: Path,
+    notes: Sequence[Note],
+    *,
+    bpm: float | None = None,
+    beats_per_bar: int = 4,
+    beat_unit: int = 4,
+    offset: float = 0.0,
+) -> None:
+    """整理後のノート。強さは整理の過程で失われるため空欄にする。
+
+    ``bpm`` を渡すと、参考列 bar・beat（読み込み時は無視される）を末尾に付ける。
+    """
+    with_pos = bpm is not None and bpm > 0
+    rows = []
+    for n in notes:
+        row = [
+            f"{n.start:.3f}",
+            _clean_end(n),
+            n.midi,
+            note_name(n.midi),
+            "",
+            _format_confidence(n.confidence),
+        ]
+        if with_pos:
+            bar, beat = bar_and_beat(n.start, bpm, beats_per_bar, beat_unit, offset)  # type: ignore[arg-type]
+            row += [bar, f"{beat:.2f}"]
+        rows.append(row)
+    _write_csv(path, rows, _HEADER + ["bar", "beat"] if with_pos else _HEADER)
 
 
 def _clean_end(n: Note) -> str:
@@ -337,7 +362,9 @@ def write_debug_files(
 
     _prepare_debug_dir(debug_dir)
     write_notes_raw(debug_dir / "notes_raw.csv", raw)
-    write_notes_clean(debug_dir / "notes_clean.csv", notes)
+    write_notes_clean(
+        debug_dir / "notes_clean.csv", notes, bpm=bpm, beats_per_bar=beats_per_bar, beat_unit=beat_unit, offset=offset
+    )
     write_notes_json(
         debug_dir / "notes_clean.json", NotesDocument(list(notes), bpm, beats_per_bar, beat_unit, tuning)
     )
