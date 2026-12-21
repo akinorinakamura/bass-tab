@@ -220,7 +220,8 @@ def clean_notes(
             prev = merged[i]
             if n.start - (prev.start + prev.duration) <= merge_gap + 1e-9:  # 浮動小数点誤差の許容
                 end = max(prev.start + prev.duration, n.start + n.duration)
-                merged[i] = Note(prev.start, end - prev.start, prev.midi)
+                velocity = max((v for v in (prev.velocity, n.velocity) if v is not None), default=None)
+                merged[i] = Note(prev.start, end - prev.start, prev.midi, velocity=velocity)
                 continue
         last_by_midi[n.midi] = len(merged)
         merged.append(n)
@@ -315,7 +316,9 @@ def transcribe(
     if raw_out is not None:
         raw_out.extend(raw)
     mono = to_monophonic(filter_by_amplitude(raw))
-    notes = [Note(start=r.start, duration=r.end - r.start, midi=r.midi) for r in mono]
+    notes = [
+        Note(start=r.start, duration=r.end - r.start, midi=r.midi, velocity=r.amplitude) for r in mono
+    ]
     notes = _fold(notes, tuning, max_fret, fold_octave, notify, stats)
     if stats is not None:
         stats.out_of_range += count_out_of_range(notes, min(tuning), max(tuning) + max_fret)

@@ -1,13 +1,15 @@
 """検出結果の自己診断。ノート列から「検出品質が低そう」かを判定する（純粋関数）。
 
 分離が不完全でボーカルやギターが混ざると、音域外・低信頼・極端に短いノート・
-過剰な同時発音が増える。TABの内容は変えず、警告の材料だけを作る。
+過剰な同時発音が増える。診断はTABの内容を変えず、警告の材料だけを作る。
+ノートを除くのは、指定されたときだけ使う ``drop_quiet_notes`` のみ。
 """
 from __future__ import annotations
 
 from bisect import bisect_right
 from collections.abc import Iterable
 from dataclasses import dataclass
+from statistics import median
 
 from .models import Note
 
@@ -20,6 +22,20 @@ MAX_POLYPHONY = 2  # ベースで同時に鳴る音数の目安（重音を考�
 MAX_POLYPHONY_EXCESS_RATE = 0.3  # 同時発音が上限を超えるノートの率
 
 WARNING_LOW_QUALITY = "警告: 検出品質が低い可能性があります（{reasons}）。ベース以外の音が混ざっているかもしれません"
+
+
+def drop_quiet_notes(notes: Iterable[Note], min_ratio: float) -> tuple[list[Note], int]:
+    """音量が「曲全体の中央値 × ``min_ratio``」未満のノートを除く。``(残り, 除いた数)`` を返す。
+
+    中央値は音量のあるノートだけで求める。音量が None のノートは判断できないので残す。
+    """
+    ns = list(notes)
+    velocities = [n.velocity for n in ns if n.velocity is not None]
+    if not velocities:
+        return ns, 0
+    threshold = median(velocities) * min_ratio
+    kept = [n for n in ns if n.velocity is None or n.velocity >= threshold]
+    return kept, len(ns) - len(kept)
 
 
 def removal_rate(removed: int, kept: int) -> float:

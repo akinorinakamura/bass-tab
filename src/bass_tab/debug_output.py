@@ -71,6 +71,7 @@ def format_summary(
     octave_jump_fixed_count: int = 0,
     too_short_count: int = 0,
     overlap_trimmed_count: int = 0,
+    quiet_removed_count: int = 0,
     timings: dict[str, float] | None = None,
     stem_reused: bool = False,
 ) -> str:
@@ -102,6 +103,8 @@ def format_summary(
         adjustments.append(f"短すぎて除外: {too_short_count}件")
     if low_confidence_count:
         adjustments.append(f"低信頼で除外: {low_confidence_count}件")
+    if quiet_removed_count:
+        adjustments.append(f"弱音で除外: {quiet_removed_count}件")
     if octave_jump_fixed_count:
         adjustments.append(f"孤立音のオクターブ補正: {octave_jump_fixed_count}件")
     if overlap_trimmed_count:

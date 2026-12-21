@@ -87,6 +87,8 @@ class Note:
     midi: int  # MIDI ノート番号
     # 音の確からしさ（0〜1）。検出方式が出さないときは None。ノートの同一性には使わない
     confidence: float | None = field(default=None, compare=False)
+    # 音量（同じ曲の中で比べる相対値。尺度は検出方式による）。分からないときは None。ノートの同一性には使わない
+    velocity: float | None = field(default=None, compare=False)
 
 
 @dataclass(frozen=True)
