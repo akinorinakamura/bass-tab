@@ -246,24 +246,40 @@ WARNING_LOW_VOLUME = (
 )
 
 
+# 音量測定で読む区間。短い曲は全体、長い曲は等間隔の区間だけを読む（全サンプルの走査を避ける）
+LEVEL_WINDOW_FRAMES = 16384
+LEVEL_WINDOW_COUNT = 32
+
+
+def _level_windows(total_frames: int) -> list[tuple[int, int]]:
+    """測定する (開始フレーム, フレーム数) の一覧。全体が小さければ全体を1区間で返す。"""
+    if total_frames <= LEVEL_WINDOW_FRAMES * LEVEL_WINDOW_COUNT:
+        return [(0, total_frames)]
+    span = total_frames - LEVEL_WINDOW_FRAMES
+    return [(span * i // (LEVEL_WINDOW_COUNT - 1), LEVEL_WINDOW_FRAMES) for i in range(LEVEL_WINDOW_COUNT)]
+
+
 def _iter_float_samples(path: str | os.PathLike[str]) -> Iterator[list[float]] | None:
-    """WAV の全チャンネル混在のサンプル列（-1.0〜1.0 目安）を塊ごとに返す。読めない形式は None。"""
+    """WAV の全チャンネル混在のサンプル列（-1.0〜1.0 目安）を塊ごとに返す。読めない形式は None。
+
+    長い WAV は等間隔の区間だけを読む（RMS とピークの推定用）。
+    """
     info = _read_float_wav_info(path)
     if info is not None:
-        _, _, bits, offset, size = info
+        channels, _, bits, offset, size = info
         typecode = "f" if bits == 32 else "d"
         width = bits // 8
+        frame = channels * width
+        windows = _level_windows(size // frame)
 
         def gen_float() -> Iterator[list[float]]:
             with open(path, "rb") as f:
-                f.seek(offset)
-                remaining = size
-                while remaining >= width:
-                    raw = f.read(min(remaining, 65536 * width))
+                for start, count in windows:
+                    f.seek(offset + start * frame)
+                    raw = f.read(count * frame)
                     raw = raw[: len(raw) // width * width]
                     if not raw:
-                        break
-                    remaining -= len(raw)
+                        continue
                     samples = array(typecode)
                     samples.frombytes(raw)
                     if sys.byteorder == "big":
@@ -280,12 +296,15 @@ def _iter_float_samples(path: str | os.PathLike[str]) -> Iterator[list[float]] |
         w.close()
         return None
 
+    windows = _level_windows(w.getnframes())
+
     def gen_pcm() -> Iterator[list[float]]:
         with w:
-            while True:
-                raw = w.readframes(65536)
+            for start, count in windows:
+                w.setpos(start)
+                raw = w.readframes(count)
                 if not raw:
-                    break
+                    continue
                 raw = raw[: len(raw) // width * width]
                 if width == 1:
                     yield [(b - 128) / 128 for b in raw]
