@@ -46,7 +46,7 @@ def test_trim_moves_first_note_to_bar_one(tmp_path, forbidden, capsys):
     code, out = _run(tmp_path, LATE_NOTES, "--trim")
     assert code == 0
     text = out.read_text(encoding="utf-8")
-    plain_code, plain = _run(tmp_path, LATE_NOTES, "--force")
+    plain_code, plain = _run(tmp_path, LATE_NOTES, "--force", "--no-collapse-rests")
     plain_text = plain.read_text(encoding="utf-8")
     assert _bar_count(plain_text) == 4
     assert _bar_count(text) == 2
@@ -92,3 +92,20 @@ def test_hard_passage_bar_numbers_follow_trim():
         [HardPassage(start=4.0, kind="shift", amount=8)], 120, 0.0, 4, 4, trimmed_bars=2
     )
     assert "小節の目安: 1）" in msg
+
+
+def test_cli_collapses_rests_by_default_and_can_disable(tmp_path, forbidden):
+    _, out = _run(tmp_path, LATE_NOTES)
+    assert "(2小節休み)" in out.read_text(encoding="utf-8")
+    _, out = _run(tmp_path, LATE_NOTES, "--force", "--no-collapse-rests")
+    text = out.read_text(encoding="utf-8")
+    assert "小節休み" not in text
+    assert _bar_count(text) == 4
+
+
+def test_cli_midi_output_ignores_collapse_option(tmp_path, forbidden):
+    args = ["--from-notes", str(_csv(tmp_path, LATE_NOTES)), "--bpm", "120"]
+    a, b = tmp_path / "a.mid", tmp_path / "b.mid"
+    assert cli.main([*args, "-o", str(a)]) == 0
+    assert cli.main([*args, "-o", str(b), "--no-collapse-rests"]) == 0
+    assert a.read_bytes() == b.read_bytes()

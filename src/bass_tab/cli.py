@@ -439,6 +439,7 @@ class PipelineConfig:
     fold_octave: bool = False
     no_separate: bool = False
     trim: bool = False  # True のとき、最初のノートより前の空小節をTABから除く
+    collapse_rests: bool = True  # False のとき、続く空小節もまとめず全小節をTABに出す
     mono: bool = False  # True のとき、重なるノートを後続の開始で切り詰める
     reuse_stem: bool = False  # --debug-dir の保存済みベース音源を、元の音源が同じときだけ再利用する
     max_size: int = DEFAULT_MAX_SIZE_BYTES
@@ -603,6 +604,11 @@ def build_parser() -> argparse.ArgumentParser:
         action="store_true",
         help="最初のノートが入る小節の前にある空小節をTABから除き、先頭から詰める（テキストTABのみ。MIDIは変えない）。"
         "BPMは変わらず、小節番号は詰めた後の番号になる。除いた小節数は要約に出す",
+    )
+    parser.add_argument(
+        "--no-collapse-rests",
+        action="store_true",
+        help="2小節以上続く空小節を「(N小節休み)」の1行にまとめず、全小節を表示する（テキストTABのみ）",
     )
     parser.add_argument(
         "--mono",
@@ -780,6 +786,7 @@ def _build_config(args) -> PipelineConfig:
         fold_octave=args.fold_octave,
         no_separate=args.no_separate,
         trim=args.trim,
+        collapse_rests=not args.no_collapse_rests,
         mono=args.mono,
         reuse_stem=args.reuse_stem,
         max_size=int(args.max_size_mb * 1024 * 1024),
@@ -983,6 +990,7 @@ def run_pipeline(
             transpose=config.transpose,
             max_width=config.width,
             trim_bars=trimmed_bars,
+            collapse_rests=config.collapse_rests,
             **export_kwargs,
         )
         if config.midi_output:
