@@ -162,7 +162,7 @@ def write_notes_clean(path: Path, notes: Sequence[Note]) -> None:
         [
             [
                 f"{n.start:.3f}",
-                f"{n.start + n.duration:.3f}",
+                _clean_end(n),
                 n.midi,
                 note_name(n.midi),
                 "",
@@ -171,6 +171,14 @@ def write_notes_clean(path: Path, notes: Sequence[Note]) -> None:
             for n in notes
         ],
     )
+
+
+def _clean_end(n: Note) -> str:
+    """終了時刻の文字列。丸めで start 以下になる微小ノートは 1ms 分だけ延ばし、読み込みで弾かれないようにする。"""
+    start, end = f"{n.start:.3f}", f"{n.start + n.duration:.3f}"
+    if float(end) <= float(start):
+        end = f"{float(start) + 0.001:.3f}"
+    return end
 
 
 def read_notes_csv(path: Path) -> list[Note]:

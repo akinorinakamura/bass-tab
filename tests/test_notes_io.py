@@ -28,6 +28,51 @@ def test_round_trip(tmp_path):
     assert read_notes_json(p).notes[0].confidence == 0.8
 
 
+BOUNDARY_NOTES = [
+    Note(0.0, 0.001, 0, 0.0),  # 0秒開始・最小ピッチ・微小な長さ
+    Note(0.001, 0.25, 28, None),
+    Note(12.345, 0.5, 127, 1.0),  # 最大ピッチ
+    Note(3599.999, 0.001, 60, 0.123),
+]
+
+
+def _assert_notes_close(actual, expected, tol=1e-3):
+    assert len(actual) == len(expected)
+    for a, e in zip(sorted(actual, key=lambda n: (n.start, n.midi)),
+                    sorted(expected, key=lambda n: (n.start, n.midi))):
+        assert a.midi == e.midi
+        assert a.start == pytest.approx(e.start, abs=tol)
+        assert a.duration == pytest.approx(e.duration, abs=tol)
+        if e.confidence is None:
+            assert a.confidence is None
+        else:
+            assert a.confidence == pytest.approx(e.confidence, abs=tol)
+
+
+def test_json_round_trip_boundary_values(tmp_path):
+    doc = NotesDocument(BOUNDARY_NOTES, 40.5, 7, 8, (23, 28, 33, 38, 43))
+    p = tmp_path / "n.json"
+    write_notes_json(p, doc)
+    back = read_notes_json(p)
+    _assert_notes_close(back.notes, BOUNDARY_NOTES, tol=1e-9)
+    assert (back.bpm, back.beats_per_bar, back.beat_unit, back.tuning) == (40.5, 7, 8, (23, 28, 33, 38, 43))
+
+
+def test_csv_round_trip_boundary_values(tmp_path):
+    p = tmp_path / "n.csv"
+    debug_output.write_notes_clean(p, BOUNDARY_NOTES)
+    _assert_notes_close(debug_output.read_notes_csv(p), BOUNDARY_NOTES)
+
+
+def test_csv_round_trip_sub_millisecond_note_stays_readable(tmp_path):
+    p = tmp_path / "n.csv"
+    debug_output.write_notes_clean(p, [Note(1.0, 0.0001, 40)])
+    back = debug_output.read_notes_csv(p)
+    assert len(back) == 1 and back[0].midi == 40
+    assert back[0].start == pytest.approx(1.0, abs=1e-3)
+    assert back[0].duration == pytest.approx(0.0001, abs=1e-3)
+
+
 @pytest.mark.parametrize(
     "mutate, field",
     [
