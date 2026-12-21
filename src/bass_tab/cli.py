@@ -194,6 +194,17 @@ def _max_fret_int(text: str) -> int:
     return value
 
 
+def _max_span_int(text: str) -> int:
+    """argparse の type 用。1〜DEFAULT_MAX_FRET の整数だけを受け付ける。"""
+    try:
+        value = int(text)
+    except ValueError:
+        raise argparse.ArgumentTypeError(f"整数で指定してください: {text!r}") from None
+    if not 1 <= value <= DEFAULT_MAX_FRET:
+        raise argparse.ArgumentTypeError(f"1〜{DEFAULT_MAX_FRET} の整数で指定してください: {text!r}")
+    return value
+
+
 def _transpose_int(text: str) -> int:
     """argparse の type 用。-MAX_TRANSPOSE〜MAX_TRANSPOSE の整数だけを受け付ける。"""
     try:
@@ -421,6 +432,7 @@ class PipelineConfig:
     min_note_ms: float | None = None  # None = 既定（DEFAULT_MIN_DURATION）
     tuning: tuple | None = None  # None = 標準4弦
     max_fret: int | None = None
+    max_span: int | None = None  # None = 同時発音の幅を制限しない
     transpose: int = 0
     fold_octave: bool = False
     no_separate: bool = False
@@ -533,6 +545,13 @@ def build_parser() -> argparse.ArgumentParser:
         metavar="N",
         help=f"使う最大フレット（0〜{DEFAULT_MAX_FRET}、既定: {DEFAULT_MAX_FRET}）。"
         "これを超える音は --fold-octave で収めるか、弾けない音として警告する",
+    )
+    parser.add_argument(
+        "--max-span",
+        type=_max_span_int,
+        metavar="N",
+        help=f"同時発音のフレット幅の上限（1〜{DEFAULT_MAX_FRET}）。この幅に収まる運指があれば優先する。"
+        "手が小さい人や初心者向け（例: 3）。省略時は制限なし",
     )
     parser.add_argument(
         "--transpose",
@@ -692,6 +711,8 @@ def _apply_config_file(args, doc=None) -> None:
         args.tuning = values.get("tuning")
     if args.max_fret is None:
         args.max_fret = values.get("max_fret")
+    if args.max_span is None:
+        args.max_span = values.get("max_span")
     if args.grid is None:
         args.grid = values.get("grid", DEFAULT_GRID)
     if args.time_signature is None:
@@ -747,6 +768,7 @@ def _build_config(args) -> PipelineConfig:
         min_note_ms=args.min_note_ms,
         tuning=tuning,
         max_fret=args.max_fret,
+        max_span=args.max_span,
         transpose=args.transpose,
         fold_octave=args.fold_octave,
         no_separate=args.no_separate,
@@ -928,7 +950,7 @@ def run_pipeline(
         if tuning is not None:
             export_kwargs["string_names"] = string_names_for(tuning)
             export_kwargs["tuning"] = tuning
-        result = assign_fingering(notes, **tuning_kwargs)
+        result = assign_fingering(notes, max_span=config.max_span, **tuning_kwargs)
         trimmed_bars = 0
         if config.trim and not config.midi_output:
             trimmed_bars = count_leading_empty_bars(
