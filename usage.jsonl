@@ -541,3 +541,4 @@
 {"kind": "auto_approve", "issue": 226, "run": "https://github.com/akinorinakamura/bass-tab/actions/runs/50826002363", "ts": "2026-12-21T14:48:17Z"}
 {"kind": "refill", "mode": "propose", "created": 3, "run": "https://github.com/akinorinakamura/bass-tab/actions/runs/50826002363", "ts": "2026-12-21T14:48:19Z"}
 {"kind": "usage", "role": "developer", "cost": 0.25238930000000004, "tokens": 43569, "turns": 29, "ok": true, "limit_hit": false, "subtype": "success", "ref": "issue#224", "run": "https://github.com/akinorinakamura/bass-tab/actions/runs/50826293950", "ts": "2026-12-21T14:50:29Z"}
+{"kind": "usage", "role": "reviewer", "cost": 0.0912431, "tokens": 19107, "turns": 4, "ok": true, "limit_hit": false, "subtype": "success", "ref": "issue#224", "run": "https://github.com/akinorinakamura/bass-tab/actions/runs/50826293950", "ts": "2026-12-21T14:50:49Z"}
