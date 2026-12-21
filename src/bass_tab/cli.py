@@ -48,7 +48,6 @@ from .fingering import assign_fingering, find_hard_passages
 from .models import DEFAULT_MAX_FRET, STANDARD_TUNING, STRING_COUNT_PRESETS, TUNING_PRESETS, parse_tuning, string_names_for
 from .mono_trim import trim_overlaps
 from .octave_fix import fix_isolated_octave_jumps
-from .preview import to_wav_bytes
 from .separate import SeparationError, separated_bass
 from .tempo import MAX_BPM, MIN_BPM, check_tempo, detect_tempo, format_tempo_warning, is_valid_bpm
 from .transcribe import (
@@ -1083,6 +1082,16 @@ def _process_one(args, config: PipelineConfig, stack: contextlib.ExitStack) -> N
     progress(PROGRESS_VALIDATE_START)
     inputs = _validate_inputs(args, config, stack)
     progress(PROGRESS_VALIDATE_DONE)
+    to_wav_bytes = None
+    if inputs.preview_path is not None:
+        # numpy は ml extra のため、--preview を使うときだけ読み込む
+        try:
+            from .preview import to_wav_bytes
+        except ImportError:
+            raise _fail(
+                "--preview には numpy が必要です。`pip install bass-tab[ml]` でインストールしてください",
+                EXIT_PROCESSING_FAILED,
+            ) from None
     res = run_pipeline(inputs.work_input, inputs.notes_from_csv, config, inputs.debug_dir, inputs.stem_meta)
     preview_wav = None
     if inputs.preview_path is not None:
