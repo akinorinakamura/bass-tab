@@ -61,6 +61,7 @@ def test_exit_codes_are_documented():
         cli.EXIT_PROCESSING_FAILED,
     ]
     assert codes == [1, 2, 3, 4, 5]
+    codes.append(cli.EXIT_VERIFY_PROBLEMS)
     for code in [0, *codes, cli.EXIT_INTERRUPTED]:
         assert re.search(rf"^\| {code} \|", README, re.MULTILINE), code
     # 表にある終了コードは、実装で定義したものだけ

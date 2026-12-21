@@ -3,6 +3,7 @@
 分離が不完全でボーカルやギターが混ざると、音域外・低信頼・極端に短いノート・
 過剰な同時発音が増える。診断はTABの内容を変えず、警告の材料だけを作る。
 ノートを除くのは、指定されたときだけ使う ``drop_quiet_notes`` のみ。
+``find_playability_problems`` は、ノート列が弾けるかを調べる（verify コマンド用）。
 """
 from __future__ import annotations
 
@@ -11,7 +12,8 @@ from collections.abc import Iterable
 from dataclasses import dataclass
 from statistics import median
 
-from .models import Note
+from .fingering import assign_fingering, find_hard_passages
+from .models import DEFAULT_MAX_FRET, STANDARD_TUNING, Note
 
 # 経験的なしきい値（保守的）。調整しやすいよう一か所にまとめる
 MIN_NOTES_FOR_CHECK = 20  # 検出した音（除いた分を含む）がこれ未満なら判定しない
@@ -112,3 +114,41 @@ def format_quality_warning(metrics: QualityMetrics) -> str | None:
     if not reasons:
         return None
     return WARNING_LOW_QUALITY.format(reasons="、".join(reasons))
+
+
+PROBLEM_OUT_OF_RANGE = "out_of_range"  # どの弦でもフレット範囲に収まらない
+PROBLEM_UNPRESSABLE = "unpressable"  # 単独では弾けるが、同時発音の中で押さえられない
+PROBLEM_SHIFT = "shift"  # 大きなポジション移動
+
+
+@dataclass(frozen=True)
+class PlayabilityProblem:
+    start: float  # 該当箇所の開始時刻（秒）
+    kind: str  # PROBLEM_* のどれか
+    midi: int | None = None  # 音の問題のとき、その MIDI 番号
+    amount: int | None = None  # 移動の問題のとき、移動したフレット数
+
+
+def find_playability_problems(
+    notes: Iterable[Note],
+    tuning: tuple[int, ...] = STANDARD_TUNING,
+    max_fret: int = DEFAULT_MAX_FRET,
+    max_span: int | None = None,
+) -> list[PlayabilityProblem]:
+    """ノート列の弾けない音と大きな移動を、開始時刻順に返す（純粋関数）。
+
+    運指は TAB 生成と同じ ``assign_fingering`` で決める。ノートの補正や除去はしない。
+    """
+    result = assign_fingering(list(notes), tuning=tuning, max_fret=max_fret, max_span=max_span)
+    problems: list[PlayabilityProblem] = []
+    for note in result.unplayable:
+        in_range = any(0 <= note.midi - open_midi <= max_fret for open_midi in tuning)
+        kind = PROBLEM_UNPRESSABLE if in_range else PROBLEM_OUT_OF_RANGE
+        problems.append(PlayabilityProblem(start=note.start, kind=kind, midi=note.midi))
+    # 和音のフレット幅は assign_fingering が制限するので、ここでは移動だけを拾う
+    problems += [
+        PlayabilityProblem(start=h.start, kind=PROBLEM_SHIFT, amount=h.amount)
+        for h in find_hard_passages(result.assignments)
+        if h.kind == "shift"
+    ]
+    return sorted(problems, key=lambda p: p.start)
