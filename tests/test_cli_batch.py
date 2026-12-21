@@ -57,13 +57,28 @@ def test_mid_format(songs, out_dir):
     assert (out_dir / "a.mid").read_bytes().startswith(b"MThd")
 
 
-def test_bad_wav_does_not_stop_others(songs, tmp_path, out_dir, capsys):
+def test_bad_wav_fails_before_processing(songs, tmp_path, out_dir):
     bad = tmp_path / "in" / "bad.wav"
     bad.write_bytes(b"not a wav")
     code = cli.main([str(songs[0]), str(bad), str(songs[1]), "-o", str(out_dir), "-q"])
+    assert code == cli.EXIT_INPUT_FILE
+    assert list(out_dir.iterdir()) == []
+
+
+def test_runtime_failure_does_not_stop_others(songs, out_dir, capsys, monkeypatch):
+    calls = []
+
+    def fake_transcribe(p, max_size_bytes=None, engine=None, **kw):
+        calls.append(1)
+        if len(calls) == 1:
+            raise RuntimeError("boom")
+        return [Note(start=0.0, duration=0.5, midi=33)]
+
+    monkeypatch.setattr(cli, "transcribe", fake_transcribe)
+    code = cli.main([*map(str, songs), "-o", str(out_dir), "-q"])
     assert code != 0
-    assert sorted(p.name for p in out_dir.iterdir()) == ["a.txt", "b.txt"]
-    assert "成功 2 件、失敗 1 件" in capsys.readouterr().err
+    assert sorted(p.name for p in out_dir.iterdir()) == ["b.txt"]
+    assert "成功 1 件、失敗 1 件" in capsys.readouterr().err
 
 
 def test_name_collision_is_error_before_processing(songs, tmp_path, out_dir, capsys):
@@ -75,12 +90,30 @@ def test_name_collision_is_error_before_processing(songs, tmp_path, out_dir, cap
     assert "衝突" in capsys.readouterr().err
 
 
-def test_existing_output_file_not_overwritten(songs, out_dir):
-    (out_dir / "a.txt").write_text("keep")
+def test_existing_output_file_fails_before_processing(songs, out_dir, monkeypatch):
+    (out_dir / "b.txt").write_text("keep")
+    calls = []
+    monkeypatch.setattr(cli, "run_pipeline", lambda *a, **kw: calls.append(1))
     code = cli.main([*map(str, songs), "-o", str(out_dir), "-q"])
-    assert code != 0
-    assert (out_dir / "a.txt").read_text() == "keep"
-    assert (out_dir / "b.txt").exists()
+    assert code == cli.EXIT_OUTPUT_DEST
+    assert calls == []
+    assert (out_dir / "b.txt").read_text() == "keep"
+    assert not (out_dir / "a.txt").exists()
+
+
+def test_force_overwrites_existing_output(songs, out_dir):
+    (out_dir / "b.txt").write_text("keep")
+    assert cli.main([*map(str, songs), "-o", str(out_dir), "-q", "--force"]) == 0
+    assert (out_dir / "b.txt").read_text() != "keep"
+
+
+def test_missing_input_fails_before_processing(songs, tmp_path, out_dir, monkeypatch):
+    calls = []
+    monkeypatch.setattr(cli, "run_pipeline", lambda *a, **kw: calls.append(1))
+    code = cli.main([str(songs[0]), str(tmp_path / "nope.wav"), "-o", str(out_dir), "-q"])
+    assert code == cli.EXIT_INPUT_FILE
+    assert calls == []
+    assert list(out_dir.iterdir()) == []
 
 
 def test_output_dir_missing_or_file(songs, tmp_path, capsys):
