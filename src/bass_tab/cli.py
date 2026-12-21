@@ -23,6 +23,7 @@ from .audio_input import (
     validate_debug_dir,
     validate_notes_path,
     validate_output_path,
+    wav_duration_seconds,
     write_output_atomic,
 )
 from .config import ConfigError, load_settings
@@ -627,6 +628,11 @@ def build_parser() -> argparse.ArgumentParser:
         help="設定ファイル（TOML）のパス。tuning・strings・max_fret・grid・time_signature の既定値を書ける。"
         "省略時はカレントディレクトリ、次にホーム直下の bass-tab.toml を使う。CLI引数が優先",
     )
+    parser.add_argument(
+        "--dry-run",
+        action="store_true",
+        help="入力・出力先・設定を検証し、長さと処理時間の目安を表示して終了する。分離・音程検出は行わず、ファイルも作らない",
+    )
     parser.add_argument("--quiet", "-q", action="store_true", help="進捗表示を出さない")
     parser.add_argument("--version", action="version", version=__version__)
     return parser
@@ -1099,12 +1105,70 @@ def _report(res: PipelineResult, config: PipelineConfig) -> None:
         print(f"トリム: 先頭の空小節 {res.trimmed_bars} 小節を除きました", file=sys.stderr)
 
 
+def _format_minutes(seconds: float) -> str:
+    if seconds < 60:
+        return f"{max(1, round(seconds))}秒"
+    return f"{round(seconds / 60)}分"
+
+
+def format_dry_run(inputs: _Inputs, args, config: PipelineConfig) -> str:
+    """--dry-run の要約文を作る。重い処理は行わない（長さは入力WAVのヘッダから読むだけ）。"""
+    lines = ["[dry-run] 検証に成功しました。処理は実行しません"]
+    lines.append(f"  入力: {inputs.input_path}")
+    duration = None
+    if inputs.notes_from_csv is None:
+        try:
+            duration = wav_duration_seconds(inputs.work_input)
+            lines.append(f"  長さ: {duration:.1f} 秒")
+        except InputValidationError:
+            lines.append("  長さ: 不明（WAV以外は、実行前に長さを調べられません）")
+    else:
+        lines.append(f"  ノート数: {len(inputs.notes_from_csv)}")
+    if inputs.output_path is not None:
+        lines.append(f"  出力先: {inputs.output_path}")
+    else:
+        lines.append("  出力先: 標準出力")
+    if inputs.debug_dir is not None:
+        lines.append(f"  デバッグ用ディレクトリ: {inputs.debug_dir}")
+    if inputs.preview_path is not None:
+        lines.append(f"  確認用WAV: {inputs.preview_path}")
+    settings = [
+        f"形式={'MIDI' if config.midi_output else 'TAB'}",
+        f"拍子={config.beats_per_bar}/{config.beat_unit}",
+        f"BPM={'自動検出' if config.bpm is None else f'{config.bpm:g}'}",
+        f"検出方式={config.engine}",
+        f"最大フレット={config.max_fret if config.max_fret is not None else DEFAULT_MAX_FRET}",
+        f"弦数={len(config.tuning) if config.tuning is not None else len(STANDARD_TUNING)}",
+    ]
+    if config.max_span is not None:
+        settings.append(f"最大幅={config.max_span}")
+    if config.transpose:
+        settings.append(f"移調={config.transpose:+d}")
+    if config.no_separate:
+        settings.append("分離なし")
+    if args.start is not None or args.end is not None:
+        settings.append(f"区間={args.start if args.start is not None else 0:g}〜{'末尾' if args.end is None else f'{args.end:g}'}秒")
+    lines.append("  設定: " + ", ".join(settings))
+    if duration is not None:
+        # CPUのみの環境のおおまかな目安。分離は曲の長さの 0.5〜2 倍程度、他は短い
+        low, high = duration * (0.1 if config.no_separate else 0.5), duration * 2
+        lines.append(
+            f"  処理時間の目安: {_format_minutes(low)}〜{_format_minutes(high)}"
+            "（目安です。環境により大きく変わります）"
+        )
+    return "\n".join(lines)
+
+
 def _process_one(args, config: PipelineConfig, stack: contextlib.ExitStack) -> None:
     """1曲分の処理（検証 → パイプライン → 出力 → 要約）。失敗時は _Exit。"""
     progress = _make_progress(config.quiet)
     progress(PROGRESS_VALIDATE_START)
     inputs = _validate_inputs(args, config, stack)
     progress(PROGRESS_VALIDATE_DONE)
+    if args.dry_run:
+        if not config.quiet:
+            print(format_dry_run(inputs, args, config), file=sys.stderr)
+        return
     to_wav_bytes = None
     if inputs.preview_path is not None:
         # numpy は ml extra のため、--preview を使うときだけ読み込む
