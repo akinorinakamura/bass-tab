@@ -83,12 +83,14 @@ def quantize_note(
     offset: float = 0.0,
     beat_times: list[float] | None = None,
     grid: int = DEFAULT_GRID,
+    beat_origin: int = 0,
 ) -> tuple[int, int]:
     """音の開始時刻・長さ（秒）を (開始列, 列数) に量子化する（純粋関数）。
 
     開始列・終了列は 16分音符単位に四捨五入する。列数は最低 1（0秒や極端に短い音も 1 列）。
     小節をまたぐ音もそのまま列数で表す（小節への振り分けは呼び出し側）。
     ``beat_times`` が空でなければ ``offset`` の代わりにビート列を基準にする。
+    ``beat_origin`` は列0（小節頭）にするビートの番号（ビート列があるときだけ使う）。
     """
     if bpm <= 0:
         raise ValueError("bpm は正の数にしてください")
@@ -99,7 +101,7 @@ def quantize_note(
 
     def pos(t: float) -> int:
         if beats:
-            return round(_beat_position(t, beats, bpm) * steps_per_quarter)
+            return round((_beat_position(t, beats, bpm) - beat_origin) * steps_per_quarter)
         return round((t - offset) / (60.0 / bpm / steps_per_quarter))
 
     first = pos(start)
@@ -133,6 +135,7 @@ def note_bar_numbers(
     beat_times: list[float] | None = None,
     grid: int = DEFAULT_GRID,
     all_starts: list[float] | None = None,
+    beat_origin: int = 0,
 ) -> list[int]:
     """ノート開始時刻（秒）→ TAB 上の小節番号（1始まり）。to_text_tab と同じ量子化・負位置ずらしを使う（純粋関数）。
 
@@ -143,7 +146,7 @@ def note_bar_numbers(
     steps_per_bar = beats_per_bar * grid // beat_unit
 
     def step(t: float) -> int:
-        return quantize_note(t, 0.0, bpm, offset, beats, grid)[0]
+        return quantize_note(t, 0.0, bpm, offset, beats, grid, beat_origin)[0]
 
     shift = _negative_shift([step(t) for t in (starts if all_starts is None else all_starts)], steps_per_bar)
     return [(step(t) + shift) // steps_per_bar + 1 for t in starts]
@@ -157,11 +160,14 @@ def count_leading_empty_bars(
     offset: float = 0.0,
     beat_times: list[float] | None = None,
     grid: int = DEFAULT_GRID,
+    beat_origin: int = 0,
 ) -> int:
     """TAB の先頭にある、ノートのない小節の数（純粋関数。ノートが0件なら 0）。"""
     if not starts:
         return 0
-    bars = note_bar_numbers(starts, bpm, beats_per_bar, beat_unit, offset, beat_times, grid)
+    bars = note_bar_numbers(
+        starts, bpm, beats_per_bar, beat_unit, offset, beat_times, grid, beat_origin=beat_origin
+    )
     return min(bars) - 1
 
 
@@ -209,6 +215,7 @@ def to_text_tab(
     bpm_manual: bool = False,
     trim_bars: int = 0,
     collapse_rests: bool = True,
+    beat_origin: int = 0,
 ) -> str:
     """割り当て結果を ASCII TAB（高い弦から順）に変換する。先頭に「#」のヘッダ行（BPM・拍子・調弦）を付ける。
 
@@ -219,6 +226,7 @@ def to_text_tab(
     ``string_names`` は高い弦から順（string=1 が先頭）。
     ``offset`` は最初のビート時刻（秒）。``beat_times`` は検出したビート時刻（秒、昇順）で、
     あれば ``offset`` の代わりにこれを基準に量子化する。
+    ``beat_origin`` は1小節目の頭にするビートの番号（``beat_times`` があるときだけ使う）。
     ``show_duration`` が True のとき、2列以上の長さの音の後ろに「=」を付ける
     （同じ弦の次の音の手前まで。False なら従来と同じ出力）。
     ``grid`` は量子化の細かさ（全音符の分割数。8・12・16。既定 16）。
@@ -239,7 +247,7 @@ def to_text_tab(
         if not 1 <= a.string <= len(names) or a.fret < 0:
             skipped.append(a.note)
         else:
-            first, length = quantize_note(a.note.start, a.note.duration, bpm, offset, beats, grid)
+            first, length = quantize_note(a.note.start, a.note.duration, bpm, offset, beats, grid, beat_origin)
             lengths[id(a)] = length
             placed.append((first, a))
 
@@ -333,7 +341,7 @@ def to_text_tab(
         empty_bars = set(range(n_bars))
         sounding = [(s, lengths[id(a)]) for s, a in placed]
         for n in skipped:
-            first, length = quantize_note(n.start, n.duration, bpm, offset, beats, grid)
+            first, length = quantize_note(n.start, n.duration, bpm, offset, beats, grid, beat_origin)
             sounding.append((first + shift - max(trim_bars, 0) * steps_per_bar, length))
         for first, length in sounding:
             last_bar = min((first + length - 1) // steps_per_bar, n_bars - 1)

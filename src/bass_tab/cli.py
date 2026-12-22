@@ -28,6 +28,7 @@ from .audio_input import (
 )
 from .config import ConfigError, load_settings
 from .debug_output import (
+    MAX_NOTE_TIME_SEC,
     find_reusable_stem,
     format_summary,
     make_stem_meta,
@@ -51,7 +52,7 @@ from .mono_trim import trim_overlaps
 from .octave_fix import fix_isolated_octave_jumps
 from .quality import compute_quality, drop_quiet_notes, format_quality_warning
 from .separate import SeparationError, separated_bass
-from .tempo import MAX_BPM, MIN_BPM, check_tempo, detect_tempo, format_tempo_warning, is_valid_bpm
+from .tempo import MAX_BPM, MIN_BPM, apply_first_beat, check_tempo, detect_tempo, format_tempo_warning, is_valid_bpm
 from .transcribe import (
     DEFAULT_ENGINE,
     DEFAULT_MIN_DURATION,
@@ -158,6 +159,14 @@ def _non_negative_finite_float(text: str) -> float:
     return value
 
 
+def _first_beat_float(text: str) -> float:
+    """argparse の type 用。0 以上、ノートの時刻の上限以下の秒数だけを受け付ける。"""
+    value = _non_negative_finite_float(text)
+    if value > MAX_NOTE_TIME_SEC:
+        raise argparse.ArgumentTypeError(f"{MAX_NOTE_TIME_SEC} 秒以下で指定してください: {text!r}")
+    return value
+
+
 MAX_MIN_NOTE_MS = 2000.0  # これを超える最小ノート長は、ほぼ全ての音が消えるので拒否する
 
 
@@ -253,6 +262,7 @@ def format_hard_passages(
     grid: int = DEFAULT_GRID,
     all_starts: list[float] | None = None,
     trimmed_bars: int = 0,
+    beat_origin: int = 0,
 ) -> str:
     """弾きにくい箇所の警告文を作る。該当なしなら空文字。小節番号は TAB 本体と同じ量子化で求める。
 
@@ -264,7 +274,15 @@ def format_hard_passages(
         set(
             n - trimmed_bars
             for n in note_bar_numbers(
-                [p.start for p in passages], bpm, beats_per_bar, beat_unit, offset, beat_times, grid, all_starts
+                [p.start for p in passages],
+                bpm,
+                beats_per_bar,
+                beat_unit,
+                offset,
+                beat_times,
+                grid,
+                all_starts,
+                beat_origin,
             )
         )
     )
@@ -429,6 +447,7 @@ class PipelineConfig:
     grid: int = DEFAULT_GRID
     width: int = DEFAULT_WIDTH
     bpm: float | None = None  # None = 自動検出
+    first_beat: float | None = None  # 1小節目の頭の時刻（秒）。None = 指定なし
     engine: str = DEFAULT_ENGINE
     min_confidence: float = 0.0
     min_velocity_ratio: float | None = None  # None = 音量では除かない
@@ -466,6 +485,7 @@ class PipelineResult:
     trimmed_bars: int = 0  # --trim で除いた先頭の空小節の数
     overlap_trimmed: int = 0  # --mono で切り詰めたノートの数
     quiet_removed_count: int = 0  # --min-velocity-ratio で除いたノートの数
+    beat_origin: int = 0  # 1小節目の頭にしたビートの番号（--first-beat とBPM自動検出のとき）
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -506,6 +526,13 @@ def build_parser() -> argparse.ArgumentParser:
         "--bpm",
         type=_bpm_float,
         help=f"BPMを手動で指定（{MIN_BPM:g}〜{MAX_BPM:g}）。省略時は自動検出。倍・半分に検出されたときはこれで直す",
+    )
+    parser.add_argument(
+        "--first-beat",
+        type=_first_beat_float,
+        metavar="SEC",
+        help="1小節目の1拍目の時刻（秒）。小節線がずれるときに指定する。時刻はTABと同じで、--start を指定したときは"
+        "その位置が 0。BPM自動検出のときは、指定値に最も近い検出拍を1小節目の頭にする",
     )
     parser.add_argument(
         "--max-size-mb",
@@ -785,6 +812,7 @@ def _build_config(args) -> PipelineConfig:
         grid=args.grid,
         width=args.width,
         bpm=args.bpm,
+        first_beat=args.first_beat,
         engine=args.engine,
         min_confidence=args.min_confidence,
         min_velocity_ratio=args.min_velocity_ratio,
@@ -971,6 +999,9 @@ def run_pipeline(
                     print(tempo_message, file=sys.stderr)
             timings[STAGE_TEMPO] = _clock() - tempo_started
             progress(PROGRESS_TEMPO_DONE)
+        beat_origin = 0
+        if config.first_beat is not None:
+            offset, beat_origin = apply_first_beat(config.first_beat, beats)
         progress(PROGRESS_FINGERING_START)
         fingering_started = _clock()
         export_kwargs = {}
@@ -988,6 +1019,7 @@ def run_pipeline(
                 offset,
                 beats,
                 config.grid,
+                beat_origin,
             )
         output = to_text_tab(
             result.assignments,
@@ -995,6 +1027,7 @@ def run_pipeline(
             bpm=bpm,
             offset=offset,
             beat_times=beats,
+            beat_origin=beat_origin,
             beats_per_bar=config.beats_per_bar,
             beat_unit=config.beat_unit,
             bpm_auto=config.bpm is None,
@@ -1054,6 +1087,7 @@ def run_pipeline(
         trimmed_bars=trimmed_bars,
         overlap_trimmed=overlap_trimmed,
         quiet_removed_count=quiet_removed_count,
+        beat_origin=beat_origin,
     )
 
 
@@ -1097,6 +1131,7 @@ def _report(res: PipelineResult, config: PipelineConfig) -> None:
         config.grid,
         [a.note.start for a in assignments],
         res.trimmed_bars,
+        res.beat_origin,
     )
     if hard_message:
         print(hard_message, file=sys.stderr)  # 警告なので quiet でも出す
