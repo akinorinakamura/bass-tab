@@ -62,6 +62,30 @@ def _beat_position(t: float, beats: list[float], bpm: float) -> float:
     return i + (t - beats[i]) / (beats[i + 1] - beats[i])
 
 
+def _time_at_step(step: int, bpm: float, offset: float, beats: list[float], grid: int, beat_origin: int) -> float:
+    """列番号 → 時刻（秒）。quantize_note（_beat_position）の逆の計算。"""
+    quarters = step / (grid / 4)
+    if not beats:
+        return offset + quarters * 60.0 / bpm
+    position = quarters + beat_origin
+    last = len(beats) - 1
+    if position >= last:
+        intervals = [b - a for a, b in zip(beats, beats[1:]) if b > a]
+        interval = statistics.median(intervals) if intervals else 60.0 / bpm
+        return beats[-1] + (position - last) * interval
+    if position < 0:
+        return beats[0] + position * 60.0 / bpm
+    i = int(position)
+    return beats[i] + (position - i) * (beats[i + 1] - beats[i])
+
+
+def _format_time(seconds: float) -> str:
+    """秒を m:ss にする（秒未満は切り捨て。負の値は 0:00）。"""
+    # 検出ビートや浮動小数の僅かな手前ずれで1秒前の表示にならないよう、0.05秒の余裕を足す
+    minutes, secs = divmod(int(max(seconds, 0.0) + 0.05), 60)
+    return f"{minutes}:{secs:02d}"
+
+
 def _steps_per_beat(beats_per_bar: int, beat_unit: int, grid: int) -> int:
     """1拍が何列か。割り切れないときは 0（区切りを出さない）。
 
@@ -216,6 +240,8 @@ def to_text_tab(
     trim_bars: int = 0,
     collapse_rests: bool = True,
     beat_origin: int = 0,
+    timestamps: bool = False,
+    time_origin: float = 0.0,
 ) -> str:
     """割り当て結果を ASCII TAB（高い弦から順）に変換する。先頭に「#」のヘッダ行（BPM・拍子・調弦）を付ける。
 
@@ -233,6 +259,9 @@ def to_text_tab(
     ``trim_bars`` は先頭から取り除く空小節の数（0 なら従来どおり。ノートがある小節までを上限に丸める）。
     ``collapse_rests`` が True のとき、2小節以上続く空小節を「(N小節休み)」の1行にまとめる
     （小節番号は元のまま）。前の小節から音が伸びている小節と、割当不可の音がある小節は空とみなさない。
+    ``timestamps`` が True のとき、各段の小節番号行の上に、その段の先頭小節の時刻（m:ss）を付ける
+    （分割した小節の続きの段と、休みの行には付けない）。``time_origin`` は表示する時刻に足す秒数
+    （区間を切り出したときの、元の音源での開始位置）。
     音のない拍の頭の列は、先頭の「-」が「.」になる（6/8 などの複合拍子は付点4分ごと）。
     """
     _validate(bpm, beats_per_bar, beat_unit, max_width, grid)
@@ -257,8 +286,10 @@ def to_text_tab(
     if shift:
         placed = [(s + shift, a) for s, a in placed]
 
+    removed_steps = 0  # --trim で先頭から実際に除いた列数（時刻の逆算に使う）
     if trim_bars > 0 and placed:
         trim_bars = min(trim_bars, min(s for s, _ in placed) // steps_per_bar)
+        removed_steps = trim_bars * steps_per_bar
         placed = [(s - trim_bars * steps_per_bar, a) for s, a in placed]
 
     # 同じ(弦, 位置)に量子化された音は先の1音だけ残し、残りは黙って消さず割当不可欄に回す
@@ -388,6 +419,13 @@ def to_text_tab(
             continue
         # 小節番号行（1始まり）。各小節の先頭の列の上に置く。次の番号と重ならないよう小節幅に収める
         number_line = " " * prefix
+        # 分割した小節の続きの断片は番号が空なので、時刻も付けない
+        if timestamps and group and group[0][0]:
+            first_step = (int(group[0][0]) - 1) * steps_per_bar + removed_steps - shift
+            seconds = time_origin + _time_at_step(first_step, bpm, offset, beats, grid, beat_origin)
+            time_line = " " * prefix + _format_time(seconds)
+            if len(time_line) <= max_width:
+                out.append(time_line)
         for label, texts in group:
             w = len(texts[0])
             number_line += label[: w - 1].ljust(w)

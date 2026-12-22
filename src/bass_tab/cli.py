@@ -467,6 +467,8 @@ class PipelineConfig:
     max_size: int = DEFAULT_MAX_SIZE_BYTES
     midi_output: bool = False  # True のとき、TAB の代わりに MIDI バイト列を作る
     quiet: bool = False
+    timestamps: bool = False  # True のとき、テキストTABの各段に時刻を付ける
+    start_sec: float = 0.0  # 区間の切り出し位置（秒）。時刻表示を元の音源の時刻にするために使う
 
 
 @dataclass
@@ -533,8 +535,8 @@ def build_parser() -> argparse.ArgumentParser:
         "--first-beat",
         type=_first_beat_float,
         metavar="SEC",
-        help="1小節目の1拍目の時刻（秒）。小節線がずれるときに指定する。時刻はTABと同じで、--start を指定したときは"
-        "その位置が 0。BPM自動検出のときは、指定値に最も近い検出拍を1小節目の頭にする",
+        help="1小節目の1拍目の時刻（秒）。小節線がずれるときに指定する。--start を指定したときは"
+        "その位置を 0 とした時刻。BPM自動検出のときは、指定値に最も近い検出拍を1小節目の頭にする",
     )
     parser.add_argument(
         "--max-size-mb",
@@ -629,7 +631,8 @@ def build_parser() -> argparse.ArgumentParser:
         "--start",
         type=_non_negative_finite_float,
         metavar="SEC",
-        help="処理を始める位置（秒）。省略時は曲の先頭。TABの時刻は、この位置を 0 として数える",
+        help="処理を始める位置（秒）。省略時は曲の先頭。警告などの秒数は、この位置を 0 として数える"
+        "（--timestamps の時刻は元の音源の時刻）",
     )
     parser.add_argument(
         "--end",
@@ -647,6 +650,11 @@ def build_parser() -> argparse.ArgumentParser:
         "--no-collapse-rests",
         action="store_true",
         help="2小節以上続く空小節を「(N小節休み)」の1行にまとめず、全小節を表示する（テキストTABのみ）",
+    )
+    parser.add_argument(
+        "--timestamps",
+        action="store_true",
+        help="テキストTABの各段の上に、その段の先頭小節の時刻（m:ss）を表示する。--start を指定したときは元の音源の時刻",
     )
     parser.add_argument(
         "--mono",
@@ -840,6 +848,8 @@ def _build_config(args) -> PipelineConfig:
         max_size=int(args.max_size_mb * 1024 * 1024),
         midi_output=bool(args.output) and Path(args.output).suffix.lower() in (".mid", ".midi"),
         quiet=args.quiet,
+        timestamps=args.timestamps,
+        start_sec=args.start or 0.0,
     )
 
 
@@ -1050,6 +1060,8 @@ def run_pipeline(
             max_width=config.width,
             trim_bars=trimmed_bars,
             collapse_rests=config.collapse_rests,
+            timestamps=config.timestamps,
+            time_origin=config.start_sec,
             **export_kwargs,
         )
         if config.midi_output:
