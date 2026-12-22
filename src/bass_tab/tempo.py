@@ -73,6 +73,18 @@ def detect_tempo(
     return Tempo(bpm, times[0], tuple(times))
 
 
+def apply_first_beat(first_beat: float, beats: Sequence[float]) -> tuple[float, int]:
+    """利用者が指定した1小節目の頭（秒）→ (offset, 小節頭にするビート番号)（純粋関数）。
+
+    ビート列があるときは指定値に最も近い検出拍を頭にする（同じ近さなら前の拍）。
+    ビート列がないとき（BPM指定・検出失敗）は指定値そのものを起点にする。
+    """
+    if not beats:
+        return first_beat, 0
+    index = min(range(len(beats)), key=lambda i: abs(beats[i] - first_beat))
+    return beats[index], index
+
+
 @dataclass(frozen=True)
 class TempoCheck:
     unstable: bool  # ビート間隔のばらつきが閾値を超えた
