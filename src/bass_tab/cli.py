@@ -459,6 +459,7 @@ class PipelineConfig:
     max_span: int | None = None  # None = 同時発音の幅を制限しない
     transpose: int = 0
     fold_octave: bool = False
+    octave_fix: bool = True  # False のとき、孤立音のオクターブ補正をしない（ノート入力では常にしない）
     no_separate: bool = False
     trim: bool = False  # True のとき、最初のノートより前の空小節をTABから除く
     collapse_rests: bool = True  # False のとき、続く空小節もまとめず全小節をTABに出す
@@ -626,6 +627,11 @@ def build_parser() -> argparse.ArgumentParser:
         "--fold-octave",
         action="store_true",
         help="弾ける音域の外の音を1オクターブずつ動かして収める（低すぎる音は上げ、高すぎる音は下げる。既定: オフ）",
+    )
+    parser.add_argument(
+        "--no-octave-fix",
+        action="store_true",
+        help="前後から1オクターブずれた孤立音を自動で直す補正を無効にする（--from-notes では常に補正しない）",
     )
     parser.add_argument(
         "--start",
@@ -840,6 +846,7 @@ def _build_config(args) -> PipelineConfig:
         max_span=args.max_span,
         transpose=args.transpose,
         fold_octave=args.fold_octave,
+        octave_fix=not args.no_octave_fix,
         no_separate=args.no_separate,
         trim=args.trim,
         collapse_rests=not args.no_collapse_rests,
@@ -984,7 +991,12 @@ def run_pipeline(
 
     effective_tuning = tuning if tuning is not None else STANDARD_TUNING
     effective_max_fret = config.max_fret if config.max_fret is not None else DEFAULT_MAX_FRET
-    notes, octave_jump_fixed = fix_isolated_octave_jumps(notes, tuning=effective_tuning, max_fret=effective_max_fret)
+    octave_jump_fixed = 0
+    # ノート入力は手直し済み（または補正済み）なので、書かれた音高をそのまま使う
+    if config.octave_fix and notes_from_csv is None:
+        notes, octave_jump_fixed = fix_isolated_octave_jumps(
+            notes, tuning=effective_tuning, max_fret=effective_max_fret
+        )
 
     if config.transpose:
         notes, transposed_out = transpose_notes(
