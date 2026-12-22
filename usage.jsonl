@@ -622,3 +622,4 @@
 {"kind": "refill", "mode": "propose", "created": 3, "run": "https://github.com/akinorinakamura/bass-tab/actions/runs/50944033491", "ts": "2026-12-22T01:24:20Z"}
 {"kind": "usage", "role": "developer", "cost": 0.7436746999999999, "tokens": 130217, "turns": 47, "ok": true, "limit_hit": false, "subtype": "success", "ref": "issue#256", "run": "https://github.com/akinorinakamura/bass-tab/actions/runs/50944313323", "ts": "2026-12-22T01:28:21Z"}
 {"kind": "usage", "role": "reviewer", "cost": 0.27527029999999997, "tokens": 58808, "turns": 6, "ok": true, "limit_hit": false, "subtype": "success", "ref": "issue#256", "run": "https://github.com/akinorinakamura/bass-tab/actions/runs/50944313323", "ts": "2026-12-22T01:29:11Z"}
+{"kind": "merge", "pr": 259, "title": "[agent] #256 [提案] 小節の頭を指定する --first-beat", "run": "https://github.com/akinorinakamura/bass-tab/actions/runs/50944313323", "ts": "2026-12-22T01:29:28Z"}
