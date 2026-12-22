@@ -448,6 +448,8 @@ class PipelineConfig:
     width: int = DEFAULT_WIDTH
     bpm: float | None = None  # None = 自動検出
     first_beat: float | None = None  # 1小節目の頭の時刻（秒）。None = 指定なし
+    offset: float = 0.0  # bpm を指定するときの起点（秒）。ノートJSONの保存値
+    beat_times: tuple[float, ...] = ()  # bpm を指定するときのビート列。ノートJSONの保存値
     engine: str = DEFAULT_ENGINE
     min_confidence: float = 0.0
     min_velocity_ratio: float | None = None  # None = 音量では除かない
@@ -786,12 +788,18 @@ def _build_config(args) -> PipelineConfig:
     except ValueError as e:
         raise _fail(f"--time-signature が不正です: {e}") from None
     tuning = _resolve_tuning(args)
+    offset = 0.0
+    beat_times: tuple[float, ...] = ()
     if doc is not None:
+        offset, beat_times = doc.offset, doc.beats
         # CLI・設定ファイルで明示された値を優先し、省略された項目だけJSONの値を使う
         if args.bpm is None:
             args.bpm = doc.bpm
         elif args.bpm != doc.bpm:
             _warn_notes_mismatch("--bpm", f"{args.bpm:g}", f"{doc.bpm:g}")
+            if beat_times:
+                print("警告: BPMが異なるため、ノートJSONの beats は使わず、offset だけを使います", file=sys.stderr)
+                beat_times = ()
         if (beats_per_bar, beat_unit) != (doc.beats_per_bar, doc.beat_unit):
             _warn_notes_mismatch(
                 "拍子", f"{beats_per_bar}/{beat_unit}", f"{doc.beats_per_bar}/{doc.beat_unit}"
@@ -813,6 +821,8 @@ def _build_config(args) -> PipelineConfig:
         width=args.width,
         bpm=args.bpm,
         first_beat=args.first_beat,
+        offset=offset,
+        beat_times=beat_times,
         engine=args.engine,
         min_confidence=args.min_confidence,
         min_velocity_ratio=args.min_velocity_ratio,
@@ -984,8 +994,8 @@ def run_pipeline(
 
     try:
         bpm = config.bpm
-        offset = 0.0
-        beats: list[float] = []
+        offset = config.offset
+        beats: list[float] = list(config.beat_times)
         if bpm is None:
             progress(PROGRESS_TEMPO_START)
             tempo_started = _clock()
@@ -1002,6 +1012,9 @@ def run_pipeline(
         beat_origin = 0
         if config.first_beat is not None:
             offset, beat_origin = apply_first_beat(config.first_beat, beats)
+        elif beats:
+            # 保存値の offset が指すビートを小節頭にする（--first-beat で作った出力を再現する）
+            offset, beat_origin = apply_first_beat(offset, beats)
         progress(PROGRESS_FINGERING_START)
         fingering_started = _clock()
         export_kwargs = {}
@@ -1066,6 +1079,7 @@ def run_pipeline(
                 beats_per_bar=config.beats_per_bar,
                 beat_unit=config.beat_unit,
                 tuning=effective_tuning,
+                beats=beats,
             )
         except OSError as e:
             raise _fail(f"デバッグ用ファイルを書き込めません: {e}", EXIT_OUTPUT_DEST) from None

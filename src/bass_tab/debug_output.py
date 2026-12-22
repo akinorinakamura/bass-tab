@@ -359,6 +359,7 @@ def write_debug_files(
     beats_per_bar: int = 4,
     beat_unit: int = 4,
     tuning: tuple[int, ...] = STANDARD_TUNING,
+    beats: Sequence[float] = (),
 ) -> None:
     """debug_dir（検証済み）に途中経過を保存する。"""
     from .notes_io import NotesDocument, write_notes_json  # 循環importを避けるため遅延import
@@ -369,7 +370,8 @@ def write_debug_files(
         debug_dir / "notes_clean.csv", notes, bpm=bpm, beats_per_bar=beats_per_bar, beat_unit=beat_unit, offset=offset
     )
     write_notes_json(
-        debug_dir / "notes_clean.json", NotesDocument(list(notes), bpm, beats_per_bar, beat_unit, tuning)
+        debug_dir / "notes_clean.json",
+        NotesDocument(list(notes), bpm, beats_per_bar, beat_unit, tuning, offset, tuple(beats)),
     )
     midi_failed = False
     try:
