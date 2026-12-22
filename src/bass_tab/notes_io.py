@@ -15,6 +15,7 @@ from .debug_output import MAX_NOTE_ROWS, MAX_NOTE_TIME_SEC
 from .models import MAX_STRINGS, STANDARD_TUNING, Note
 
 NOTES_JSON_VERSION = 1
+MAX_BEATS = 200_000  # beats の件数の上限
 
 
 @dataclass(frozen=True)
@@ -24,6 +25,8 @@ class NotesDocument:
     beats_per_bar: int = 4
     beat_unit: int = 4
     tuning: tuple[int, ...] = STANDARD_TUNING
+    offset: float = 0.0  # 1小節目の頭の時刻（秒）。任意項目
+    beats: tuple[float, ...] = ()  # 検出したビート時刻（秒、昇順）。任意項目
 
 
 def notes_to_json_text(doc: NotesDocument) -> str:
@@ -32,6 +35,8 @@ def notes_to_json_text(doc: NotesDocument) -> str:
         "bpm": doc.bpm,
         "time_signature": {"beats_per_bar": doc.beats_per_bar, "beat_unit": doc.beat_unit},
         "tuning": list(doc.tuning),
+        "offset": doc.offset,
+        "beats": list(doc.beats),
         "notes": [
             {"start": n.start, "duration": n.duration, "midi": n.midi, "confidence": n.confidence}
             for n in doc.notes
@@ -76,6 +81,26 @@ def _int_field(value: object, field: str, low: int, high: int) -> int:
     return value  # type: ignore[return-value]
 
 
+def _time_field(value: object, field: str) -> float:
+    if not _is_number(value):
+        raise _err(field, f"有限の数値にしてください: {value!r}")
+    if not 0 <= value <= MAX_NOTE_TIME_SEC:  # type: ignore[operator]
+        raise _err(field, f"0〜{MAX_NOTE_TIME_SEC} の範囲にしてください: {value!r}")
+    return float(value)  # type: ignore[arg-type]
+
+
+def _parse_beats(raw: object) -> tuple[float, ...]:
+    if not isinstance(raw, list):
+        raise _err("beats", "配列にしてください")
+    if len(raw) > MAX_BEATS:
+        raise _err("beats", f"件数が多すぎます（上限 {MAX_BEATS}）")
+    beats = tuple(_time_field(v, f"beats[{i}]") for i, v in enumerate(raw))
+    for i in range(1, len(beats)):
+        if beats[i] <= beats[i - 1]:
+            raise _err(f"beats[{i}]", "昇順（直前より大きい値）にしてください")
+    return beats
+
+
 def parse_notes_json(text: str) -> NotesDocument:
     """JSON文字列を検証して NotesDocument にする。不正なら InputValidationError。"""
     try:
@@ -108,6 +133,9 @@ def parse_notes_json(text: str) -> NotesDocument:
     tuning = tuple(_int_field(m, f"tuning[{i}]", 0, 127) for i, m in enumerate(raw_tuning))
     if any(b <= a for a, b in zip(tuning, tuning[1:])):
         raise _err("tuning", "低い弦から高い弦の昇順にしてください")
+
+    offset = _time_field(data["offset"], "offset") if "offset" in data else 0.0
+    beats = _parse_beats(data["beats"]) if "beats" in data else ()
 
     raw_notes = _require(data, "notes", "notes")
     if not isinstance(raw_notes, list):
@@ -144,7 +172,9 @@ def parse_notes_json(text: str) -> NotesDocument:
         )
     notes.sort(key=lambda n: (n.start, n.midi))
     return NotesDocument(
-        notes=notes, bpm=float(bpm), beats_per_bar=beats_per_bar, beat_unit=beat_unit, tuning=tuning  # type: ignore[arg-type]
+        notes=notes, bpm=float(bpm), beats_per_bar=beats_per_bar, beat_unit=beat_unit, tuning=tuning,  # type: ignore[arg-type]
+        offset=offset,
+        beats=beats,
     )
 
 
