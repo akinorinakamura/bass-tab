@@ -630,3 +630,4 @@
 {"kind": "usage", "role": "reviewer", "cost": 0.23128010000000002, "tokens": 44092, "turns": 6, "ok": true, "limit_hit": false, "subtype": "success", "ref": "issue#258", "run": "https://github.com/akinorinakamura/bass-tab/actions/runs/50945561556", "ts": "2026-12-22T01:36:15Z"}
 {"kind": "merge", "pr": 261, "title": "[agent] #258 [提案] TABの各段に曲の時刻を表示", "run": "https://github.com/akinorinakamura/bass-tab/actions/runs/50945561556", "ts": "2026-12-22T01:36:29Z"}
 {"kind": "usage", "role": "auditor", "cost": 0.5909932, "tokens": 124981, "turns": 12, "ok": true, "limit_hit": false, "subtype": "success", "ref": "audit", "run": "https://github.com/akinorinakamura/bass-tab/actions/runs/50946216071", "ts": "2026-12-22T01:38:08Z"}
+{"kind": "refill", "mode": "audit", "created": 3, "run": "https://github.com/akinorinakamura/bass-tab/actions/runs/50946216071", "ts": "2026-12-22T01:38:12Z"}
