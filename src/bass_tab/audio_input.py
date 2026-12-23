@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import contextlib
+import importlib
 import os
 import shutil
 import stat
@@ -15,6 +16,8 @@ from pathlib import Path
 
 # サイズ上限の既定値（バイト）。200MB
 DEFAULT_MAX_SIZE_BYTES = 200 * 1024 * 1024
+# 再生時間の上限の既定値（秒）。30分。圧縮形式はサイズが小さくても長時間になり得る
+DEFAULT_MAX_DURATION_SEC = 30 * 60
 
 
 # 受け付ける fmt チャンクの形式コード: PCM / IEEE float / WAVE_FORMAT_EXTENSIBLE
@@ -219,8 +222,38 @@ def _trim_float_wav(
             remaining -= len(raw) // frame
 
 
+def _pcm_frame_count(w: wave.Wave_read, path: str | os.PathLike[str]) -> int:
+    """PCM WAV のフレーム数。パイプ出力は data 長が未確定（0xFFFFFFFF）のことがあるので、実ファイルサイズで頭打ちにする。"""
+    return min(w.getnframes(), os.path.getsize(path) // (w.getnchannels() * w.getsampwidth()))
+
+
+_UNFINISHED_WAV_MSG = "WAVのヘッダに音声の長さが書かれていません（書き込みが完了していない可能性があります）: {path}"
+
+
+def _reject_unfinished_wav(path: str | os.PathLike[str]) -> None:
+    """data 長が 0 なのに後ろにデータがある WAV を拒否する（長さ 0 秒として上限検査を通さないため）。"""
+    try:
+        with open(path, "rb") as f:
+            file_size = os.fstat(f.fileno()).st_size
+            pos = 12
+            for _ in range(_MAX_HEADER_CHUNKS):
+                f.seek(pos)
+                hdr = f.read(8)
+                if len(hdr) < 8:
+                    return
+                (size,) = struct.unpack("<I", hdr[4:])
+                if hdr[:4] == b"data":
+                    if size == 0 and file_size > pos + 8:
+                        raise InputValidationError(_UNFINISHED_WAV_MSG.format(path=path))
+                    return
+                pos += 8 + size + (size & 1)
+    except OSError as e:
+        raise InputValidationError(f"入力ファイルを読めません: {path} ({e})") from None
+
+
 def wav_duration_seconds(path: str | os.PathLike[str]) -> float:
     """WAV の長さ（秒）。PCM は標準ライブラリ wave、float は自前で読む。読めない形式は InputValidationError。"""
+    _reject_unfinished_wav(path)
     info = _read_float_wav_info(path)
     if info is not None:
         channels, rate, bits, _, size = info
@@ -230,11 +263,75 @@ def wav_duration_seconds(path: str | os.PathLike[str]) -> float:
             rate = w.getframerate()
             if rate <= 0:
                 raise InputValidationError(f"WAVのサンプルレートが不正です: {path}")
-            return w.getnframes() / rate
+            return _pcm_frame_count(w, path) / rate
     except (wave.Error, EOFError) as e:
         raise InputValidationError(_UNSUPPORTED_SEGMENT_MSG.format(detail=e)) from None
     except OSError as e:
         raise InputValidationError(f"入力ファイルを読めません: {path} ({e})") from None
+
+
+_UNKNOWN_DURATION_MSG = "音源の長さを調べられません（壊れているか、対応していない形式です）: {path}"
+
+
+_TOO_LONG_HINT = "--start / --end（WAVのみ）で区間を指定するか、--max-duration-min で上限を変えてください"
+
+
+def _count_frames(soundfile, path: str, limit: float) -> int:
+    """先頭から順に読んでフレーム数を数える。limit を超えた時点で打ち切る。"""
+
+    class SequentialSoundFile(soundfile.SoundFile):
+        def seekable(self) -> bool:  # 長さ不明のファイルは、読むたびのシークが失敗し得る
+            return False
+
+    total = 0
+    with SequentialSoundFile(path) as f:
+        buffer = bytearray(65536 * f.channels * 2)  # int16
+        while total <= limit:
+            read = f.buffer_read_into(buffer, dtype="int16")
+            if read <= 0:
+                break
+            total += read
+    return total
+
+
+def audio_duration_seconds(path: str | os.PathLike[str], max_seconds: float | None = None) -> float | None:
+    """音源の長さ（秒）を調べる（音声全体をメモリに読み込まない）。
+
+    WAV は wav_duration_seconds、FLAC/OGG などは soundfile を使う。ヘッダに長さがなければ
+    順に読んで数え、max_seconds を超えた時点で打ち切って InputValidationError にする。
+    soundfile が使えない環境では None。読めなければ InputValidationError。
+    """
+    if Path(path).suffix.lower() == ".wav":
+        _reject_unfinished_wav(path)
+        with contextlib.suppress(InputValidationError):
+            return wav_duration_seconds(path)
+    try:
+        soundfile = importlib.import_module("soundfile")
+    except (ImportError, OSError):  # OSError: libsndfile が無い
+        return None
+    limit = float("inf") if max_seconds is None else max_seconds
+    try:
+        info = soundfile.info(str(path))
+        frames, rate = info.frames, info.samplerate
+        # 長さ不明のとき libsndfile はフレーム数に巨大な値（または0）を返す
+        counted = rate > 0 and not 0 < frames < 2**62
+        if counted:
+            frames = _count_frames(soundfile, str(path), limit * rate)
+    except (RuntimeError, OSError, ValueError) as e:
+        raise InputValidationError(f"{_UNKNOWN_DURATION_MSG.format(path=path)} ({e})") from None
+    if rate <= 0 or frames <= 0:
+        raise InputValidationError(_UNKNOWN_DURATION_MSG.format(path=path))
+    if counted and frames > limit * rate:  # 打ち切ったので正確な長さは分からない
+        raise InputValidationError(f"音源が長すぎます（上限 {limit:g} 秒を超えています）。{_TOO_LONG_HINT}")
+    return frames / rate
+
+
+def check_duration(seconds: float, max_seconds: float) -> None:
+    """再生時間が上限を超えていれば InputValidationError。"""
+    if seconds > max_seconds:
+        raise InputValidationError(
+            f"音源が長すぎます: {seconds:.1f} 秒（上限 {max_seconds:g} 秒）。{_TOO_LONG_HINT}"
+        )
 
 
 # 音量の警告。閾値は誤警告を避けるため保守的にする（ピーク -40dBFS 未満 / RMS -60dBFS 未満）
@@ -296,7 +393,7 @@ def _iter_float_samples(path: str | os.PathLike[str]) -> Iterator[list[float]] |
         w.close()
         return None
 
-    windows = _level_windows(w.getnframes())
+    windows = _level_windows(_pcm_frame_count(w, path))
 
     def gen_pcm() -> Iterator[list[float]]:
         with w:
