@@ -54,7 +54,7 @@ from .mono_trim import trim_overlaps
 from .octave_fix import fix_isolated_octave_jumps
 from .quality import compute_quality, drop_quiet_notes, format_quality_warning
 from .separate import SeparationError, separated_bass
-from .tempo import MAX_BPM, MIN_BPM, apply_first_beat, check_tempo, detect_tempo, format_tempo_warning, is_valid_bpm
+from .tempo import MAX_BPM, MIN_BPM, apply_first_beat, check_tempo, detect_tempo, estimate_downbeat, format_tempo_warning, is_valid_bpm
 from .transcribe import (
     DEFAULT_ENGINE,
     DEFAULT_MIN_DURATION,
@@ -496,7 +496,7 @@ class PipelineResult:
     trimmed_bars: int = 0  # --trim で除いた先頭の空小節の数
     overlap_trimmed: int = 0  # --mono で切り詰めたノートの数
     quiet_removed_count: int = 0  # --min-velocity-ratio で除いたノートの数
-    beat_origin: int = 0  # 1小節目の頭にしたビートの番号（--first-beat とBPM自動検出のとき）
+    beat_origin: int = 0  # 1小節目の頭にしたビートの番号（--first-beat の指定、または推定）
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -1047,6 +1047,18 @@ def run_pipeline(
         beat_origin = 0
         if config.first_beat is not None:
             offset, beat_origin = apply_first_beat(config.first_beat, beats)
+        elif config.bpm is None and config.beat_unit == 4 and beats:
+            # BPM自動検出のときだけ、小節の頭にする拍をノート列から推定する
+            beat_origin = estimate_downbeat(notes, beats, config.beats_per_bar)
+            offset = beats[beat_origin]
+            if beat_origin:
+                # 小節線が変わるので、--quiet でも知らせる
+                base = "（--start の位置を0秒とした時刻）" if config.start_sec else ""
+                print(
+                    f"お知らせ: ベース音から推定して、{offset:.2f}秒{base}の拍を小節の頭にしました。"
+                    f"ずれる場合は --first-beat で指定してください（最初の拍にするなら --first-beat {beats[0]:.2f}）",
+                    file=sys.stderr,
+                )
         elif beats:
             # 保存値の offset が指すビートを小節頭にする（--first-beat で作った出力を再現する）
             offset, beat_origin = apply_first_beat(offset, beats)
