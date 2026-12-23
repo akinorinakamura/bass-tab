@@ -15,15 +15,17 @@ from .audio_load import clear_cache as clear_audio_cache
 from .activity import drop_notes_in_silence, find_silent_regions, measure_rms
 from .audio_input import (
     DEBUG_FILE_NAMES,
+    DEFAULT_MAX_DURATION_SEC,
     DEFAULT_MAX_SIZE_BYTES,
     InputValidationError,
+    audio_duration_seconds,
+    check_duration,
     low_volume_warning,
     trimmed_wav,
     validate_audio_path,
     validate_debug_dir,
     validate_notes_path,
     validate_output_path,
-    wav_duration_seconds,
     write_output_atomic,
 )
 from .config import ConfigError, load_settings
@@ -106,6 +108,10 @@ STAGE_FINGERING = "運指"
 _clock = time.perf_counter  # テストで差し替えられるように、呼ぶ時に参照する
 
 HARD_PASSAGE_MAX_BARS = 10  # 警告に並べる小節番号の上限
+
+WARNING_UNKNOWN_DURATION = (
+    "警告: 音源の長さを調べられないため、再生時間の上限は検査していません（soundfile が必要です）"
+)
 
 WARNING_NO_NOTES = (
     "警告: ノートが1つも見つかりませんでした。空のTAB譜を出力します。"
@@ -465,6 +471,7 @@ class PipelineConfig:
     mono: bool = False  # True のとき、重なるノートを後続の開始で切り詰める
     reuse_stem: bool = False  # --debug-dir の保存済みベース音源を、元の音源が同じときだけ再利用する
     max_size: int = DEFAULT_MAX_SIZE_BYTES
+    max_duration: float = DEFAULT_MAX_DURATION_SEC  # 再生時間の上限（秒）。区間指定時は切り出し後の長さ
     midi_output: bool = False  # True のとき、TAB の代わりに MIDI バイト列を作る
     quiet: bool = False
     timestamps: bool = False  # True のとき、テキストTABの各段に時刻を付ける
@@ -543,6 +550,13 @@ def build_parser() -> argparse.ArgumentParser:
         type=_max_size_mb,
         default=DEFAULT_MAX_SIZE_BYTES / (1024 * 1024),
         help="入力ファイルのサイズ上限（MB、既定: %(default)s）",
+    )
+    parser.add_argument(
+        "--max-duration-min",
+        type=_positive_finite_float,
+        default=DEFAULT_MAX_DURATION_SEC / 60,
+        metavar="MIN",
+        help="音源の再生時間の上限（分、既定: %(default)g）。--start / --end を指定したときは切り出し後の長さで判定する",
     )
     parser.add_argument(
         "--engine",
@@ -846,6 +860,7 @@ def _build_config(args) -> PipelineConfig:
         mono=args.mono,
         reuse_stem=args.reuse_stem,
         max_size=int(args.max_size_mb * 1024 * 1024),
+        max_duration=args.max_duration_min * 60,
         midi_output=bool(args.output) and Path(args.output).suffix.lower() in (".mid", ".midi"),
         quiet=args.quiet,
         timestamps=args.timestamps,
@@ -914,6 +929,15 @@ def _validate_inputs(args, config: PipelineConfig, stack: contextlib.ExitStack) 
             work_input = str(stack.enter_context(trimmed_wav(input_path, args.start, args.end)))
         except InputValidationError as e:
             raise _fail(f"--start / --end が不正です: {e}") from None
+    if notes_from_csv is None:  # 分離などの重い処理の前に、再生時間を検査する
+        try:
+            duration = audio_duration_seconds(work_input, config.max_duration)
+            if duration is None:
+                print(WARNING_UNKNOWN_DURATION, file=sys.stderr)
+            else:
+                check_duration(duration, config.max_duration)
+        except InputValidationError as e:
+            raise _fail(str(e), EXIT_INPUT_FILE) from None
     stem_meta = None
     if debug_dir is not None and notes_from_csv is None:
         try:
@@ -1208,16 +1232,16 @@ def _format_minutes(seconds: float) -> str:
 
 
 def format_dry_run(inputs: _Inputs, args, config: PipelineConfig) -> str:
-    """--dry-run の要約文を作る。重い処理は行わない（長さは入力WAVのヘッダから読むだけ）。"""
+    """--dry-run の要約文を作る。重い処理は行わない（長さは入力のヘッダから読むだけ）。"""
     lines = ["[dry-run] 検証に成功しました。処理は実行しません"]
     lines.append(f"  入力: {inputs.input_path}")
     duration = None
     if inputs.notes_from_csv is None:
-        try:
-            duration = wav_duration_seconds(inputs.work_input)
+        duration = audio_duration_seconds(inputs.work_input, config.max_duration)  # 検証済みなので例外は出ない
+        if duration is None:
+            lines.append("  長さ: 不明（soundfile が無いため、調べられません）")
+        else:
             lines.append(f"  長さ: {duration:.1f} 秒")
-        except InputValidationError:
-            lines.append("  長さ: 不明（WAV以外は、実行前に長さを調べられません）")
     else:
         lines.append(f"  ノート数: {len(inputs.notes_from_csv)}")
     if inputs.output_path is not None:
@@ -1317,11 +1341,18 @@ def _plan_batch(args, config: PipelineConfig | None = None) -> list[tuple[str, P
         plan.append((item, out_dir / name))
     # 重い処理を始める前に、全曲の入力と出力先をまとめて検証する
     max_size = config.max_size if config is not None else DEFAULT_MAX_SIZE_BYTES
+    max_duration = config.max_duration if config is not None else DEFAULT_MAX_DURATION_SEC
     problems: list[str] = []
     code = EXIT_OUTPUT_DEST
     for item, out_path in plan:
         try:
             input_path = validate_audio_path(item, max_size_bytes=max_size)
+            duration = audio_duration_seconds(input_path, max_duration)
+            if duration is not None:
+                if input_path.suffix.lower() == ".wav":  # 区間指定があれば、切り出し後の長さで判定する
+                    end = duration if args.end is None else min(args.end, duration)
+                    duration = end - max(args.start or 0.0, 0.0)  # 負の開始位置は、1曲ごとの検証で弾く
+                check_duration(duration, max_duration)
         except InputValidationError as e:
             problems.append(f"{item}: {e}")
             code = EXIT_INPUT_FILE
