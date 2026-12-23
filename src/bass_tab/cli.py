@@ -888,11 +888,12 @@ def _validate_inputs(args, config: PipelineConfig, stack: contextlib.ExitStack) 
             debug_dir = validate_debug_dir(
                 args.debug_dir, input_path=input_path, force=args.force or args.reuse_stem
             )
-        if output_path is not None and debug_dir is not None:
-            if output_path.parent == debug_dir and output_path.name in DEBUG_FILE_NAMES:
-                raise InputValidationError(
-                    f"出力先がデバッグ用ファイルと同じパスです: {output_path}（別のファイル名にしてください）"
-                )
+        if debug_dir is not None:
+            for label, path in (("出力先", output_path), ("--preview の出力先", preview_path)):
+                if path is not None and path.parent == debug_dir and path.name in DEBUG_FILE_NAMES:
+                    raise InputValidationError(
+                        f"{label}がデバッグ用ファイルと同じパスです: {path}（別のファイル名にしてください）"
+                    )
     except InputValidationError as e:
         raise _fail(str(e), EXIT_OUTPUT_DEST) from None
     if args.bpm is not None and not is_valid_bpm(args.bpm):
