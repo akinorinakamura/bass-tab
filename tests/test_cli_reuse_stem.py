@@ -1,3 +1,4 @@
+import json
 import os
 import wave
 from pathlib import Path
@@ -204,9 +205,45 @@ def test_meta_has_model_and_version(wav):
     assert isinstance(meta["version"], int)
 
 
-def _saved_stem(d, meta):
-    import json
+@pytest.mark.parametrize("meta", [None, "{broken", "[1, 2]", '{"name": "my project"}'])
+def test_reuse_stem_keeps_user_files_without_tool_meta(wav, tmp_path, tmp_root, mocks, capsys, meta):
+    d = tmp_path / "recordings"
+    d.mkdir()
+    _write_wav(d / "bass.wav", frames=123)  # 利用者自身の録音
+    if meta is not None:
+        (d / "stem_meta.json").write_text(meta, encoding="utf-8")
+    before = {p.name: p.read_bytes() for p in d.iterdir()}
+    assert cli.main([str(wav), "--debug-dir", str(d), "--reuse-stem"]) == cli.EXIT_OUTPUT_DEST
+    assert mocks["separate"] == 0
+    assert mocks["transcribed"] == []
+    assert {p.name: p.read_bytes() for p in d.iterdir()} == before
+    assert "--force" in capsys.readouterr().err
 
+
+@pytest.mark.parametrize("change", ["input", "model"])
+def test_reuse_stem_overwrites_own_debug_dir_without_force(wav, tmp_path, tmp_root, mocks, change):
+    d = tmp_path / "dbg"
+    assert cli.main([str(wav), "--debug-dir", str(d)]) == 0
+    if change == "input":
+        _write_wav(wav, frames=1600)
+    else:
+        meta = dict(make_stem_meta(wav), model="old-model")
+        (d / "stem_meta.json").write_text(json.dumps(meta), encoding="utf-8")
+    assert cli.main([str(wav), "--debug-dir", str(d), "--reuse-stem"]) == 0
+    assert mocks["separate"] == 2
+    assert find_reusable_stem(d, make_stem_meta(wav))[0] == d / "bass.wav"
+
+
+def test_reuse_stem_after_no_separate_requires_force(wav, tmp_path, tmp_root, mocks):
+    d = tmp_path / "dbg"
+    assert cli.main([str(wav), "--debug-dir", str(d), "--no-separate"]) == 0
+    assert cli.main([str(wav), "--debug-dir", str(d), "--reuse-stem"]) == cli.EXIT_OUTPUT_DEST
+    assert mocks["separate"] == 0
+    assert cli.main([str(wav), "--debug-dir", str(d), "--reuse-stem", "--force"]) == 0
+    assert mocks["separate"] == 1
+
+
+def _saved_stem(d, meta):
     d.mkdir()
     _write_wav(d / "bass.wav")
     (d / "stem_meta.json").write_text(json.dumps(meta), encoding="utf-8")

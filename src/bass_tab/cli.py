@@ -33,6 +33,7 @@ from .debug_output import (
     MAX_NOTE_TIME_SEC,
     find_reusable_stem,
     format_summary,
+    has_tool_stem_meta,
     make_stem_meta,
     read_notes_csv,
     save_bass_wav,
@@ -719,7 +720,8 @@ def build_parser() -> argparse.ArgumentParser:
         action="store_true",
         help="--debug-dir に保存済みの分離ベース音源（bass.wav）を使い、分離を飛ばす。"
         "入力ファイルのサイズ・更新時刻（と --start/--end）が保存時と同じときだけ有効で、違えば通常どおり分離する。"
-        "--debug-dir が必須。--no-separate とは併用できない。debug-dir 内のファイルは --force なしでも上書きする",
+        "--debug-dir が必須。--no-separate とは併用できない。本ツールが書いた stem_meta.json がある debug-dir 内のファイルは "
+        "--force なしでも上書きする（それ以外で上書きするには --force が必要）",
     )
     parser.add_argument(
         "--config",
@@ -932,10 +934,10 @@ def _validate_inputs(args, config: PipelineConfig, stack: contextlib.ExitStack) 
             if output_path is not None and preview_path == output_path:
                 raise InputValidationError(f"--preview が --output と同じパスです: {preview_path}")
         if args.debug_dir:
-            # --reuse-stem は同じ debug-dir を使い回す前提なので、既存ファイルの上書きを許す
-            debug_dir = validate_debug_dir(
-                args.debug_dir, input_path=input_path, force=args.force or args.reuse_stem
-            )
+            # --reuse-stem は同じ debug-dir を使い回す前提なので、上書きを許す。
+            # ただし利用者のファイルを消さないよう、本ツールが作った debug-dir に限る
+            reusing_own_dir = args.reuse_stem and has_tool_stem_meta(Path(args.debug_dir))
+            debug_dir = validate_debug_dir(args.debug_dir, input_path=input_path, force=args.force or reusing_own_dir)
         if debug_dir is not None:
             for label, path in (("出力先", output_path), ("--preview の出力先", preview_path)):
                 if path is not None and path.parent == debug_dir and path.name in DEBUG_FILE_NAMES:
