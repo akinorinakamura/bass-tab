@@ -314,6 +314,26 @@ def make_stem_meta(
     }
 
 
+def has_tool_stem_meta(debug_dir: Path) -> bool:
+    """debug_dir に、本ツールが書いた形式の stem_meta.json があるか（--reuse-stem の上書き許可の判定）。
+
+    再利用できるかは問わないので、入力・モデル・版が違っていても True。
+    """
+    meta_path = debug_dir / STEM_META_NAME
+    if meta_path.is_symlink() or not meta_path.is_file():
+        return False
+    try:
+        saved = json.loads(meta_path.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return False
+    return (
+        isinstance(saved, dict)
+        and {"size", "mtime_ns", "start", "end"} <= saved.keys()
+        and isinstance(saved["size"], int)
+        and isinstance(saved["mtime_ns"], int)
+    )
+
+
 def save_bass_wav(debug_dir: Path, bass_wav: Path, meta: dict | None = None) -> None:
     """分離したベース音源を、一時ディレクトリが消える前に debug_dir へコピーする。meta があれば一緒に保存する。"""
     _prepare_debug_dir(debug_dir)
