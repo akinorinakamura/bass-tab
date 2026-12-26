@@ -706,3 +706,4 @@
 {"kind": "merge", "pr": 288, "title": "[agent] #271 [提案] 手の届く範囲を考慮した運指コスト", "run": "https://github.com/akinorinakamura/bass-tab/actions/runs/51944689900", "ts": "2026-12-26T12:07:16Z"}
 {"kind": "usage", "role": "developer", "cost": 0.908967, "tokens": 148488, "turns": 65, "ok": true, "limit_hit": false, "subtype": "success", "ref": "issue#272", "run": "https://github.com/akinorinakamura/bass-tab/actions/runs/51944689900", "ts": "2026-12-26T12:11:33Z"}
 {"kind": "usage", "role": "reviewer", "cost": 0.3228661, "tokens": 66407, "turns": 9, "ok": true, "limit_hit": false, "subtype": "success", "ref": "issue#272", "run": "https://github.com/akinorinakamura/bass-tab/actions/runs/51944689900", "ts": "2026-12-26T12:12:38Z"}
+{"kind": "merge", "pr": 289, "title": "[agent] #272 [提案] MP3形式の音源も入力できる", "run": "https://github.com/akinorinakamura/bass-tab/actions/runs/51944689900", "ts": "2026-12-26T12:12:53Z"}
