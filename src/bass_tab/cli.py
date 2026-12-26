@@ -49,10 +49,26 @@ from .export import (
     to_text_tab,
 )
 from .fingering import assign_fingering, find_hard_passages
-from .models import DEFAULT_MAX_FRET, STANDARD_TUNING, STRING_COUNT_PRESETS, TUNING_PRESETS, parse_tuning, string_names_for
+from .models import (
+    DEFAULT_MAX_FRET,
+    STANDARD_TUNING,
+    STRING_COUNT_PRESETS,
+    TUNING_PRESETS,
+    midi_to_note_name,
+    parse_tuning,
+    string_names_for,
+)
 from .mono_trim import trim_overlaps
 from .octave_fix import fix_isolated_octave_jumps
-from .quality import compute_quality, drop_quiet_notes, format_quality_warning
+from .quality import (
+    PROBLEM_OUT_OF_RANGE,
+    PROBLEM_SHIFT,
+    PROBLEM_UNPRESSABLE,
+    compute_quality,
+    drop_quiet_notes,
+    find_playability_problems,
+    format_quality_warning,
+)
 from .separate import SeparationError, separated_bass
 from .tempo import MAX_BPM, MIN_BPM, apply_first_beat, check_tempo, detect_tempo, estimate_downbeat, format_tempo_warning, is_valid_bpm
 from .transcribe import (
@@ -80,6 +96,7 @@ EXIT_INPUT_FILE = 3  # 入力ファイルの問題（存在しない・形式・
 EXIT_OUTPUT_DEST = 4  # 出力先の問題（既にある・書き込めない）
 EXIT_PROCESSING_FAILED = 5  # 処理中の失敗（分離・音程検出・MIDI化）
 EXIT_DOCTOR_MISSING = 6  # doctor: 必須の依存が足りない
+EXIT_VERIFY_PROBLEMS = 7  # verify: 弾けない音・大きな移動が見つかった
 EXIT_INTERRUPTED = 130  # Ctrl+C（128 + SIGINT）
 
 MESSAGE_INTERRUPTED = "中断しました"
@@ -108,6 +125,15 @@ STAGE_FINGERING = "運指"
 _clock = time.perf_counter  # テストで差し替えられるように、呼ぶ時に参照する
 
 HARD_PASSAGE_MAX_BARS = 10  # 警告に並べる小節番号の上限
+
+VERIFY_OK = "問題なし（ノート {count} 件）"
+VERIFY_FOUND = "問題が {count} 件見つかりました"
+VERIFY_LINE = "  小節 {bar}（{start:.2f}秒）: {detail}"
+VERIFY_DETAILS = {
+    PROBLEM_OUT_OF_RANGE: "フレット範囲外の音 {name}（MIDI {midi}）",
+    PROBLEM_UNPRESSABLE: "同時に押さえられない音 {name}（MIDI {midi}）",
+    PROBLEM_SHIFT: "大きなポジション移動（約 {amount} フレット）",
+}
 
 WARNING_UNKNOWN_DURATION = (
     "警告: 音源の長さを調べられないため、再生時間の上限は検査していません（soundfile が必要です）"
@@ -1426,11 +1452,95 @@ def _run_doctor() -> int:
     return EXIT_DOCTOR_MISSING if has_missing_required(results) else 0
 
 
+def build_verify_parser() -> argparse.ArgumentParser:
+    parser = argparse.ArgumentParser(
+        prog="bass-tab verify",
+        description="ノートCSV/JSONが弾けるかを検証する（フレット範囲外・同時に押さえられない音・大きな移動）",
+    )
+    parser.add_argument("notes", help="ノートCSV/JSON（notes_clean.csv / notes_clean.json 等）")
+    parser.add_argument(
+        "--bpm",
+        type=_bpm_float,
+        help=f"小節番号の計算に使うBPM（{MIN_BPM:g}〜{MAX_BPM:g}）。CSVでは必須。JSONではファイル内の値より優先",
+    )
+    parser.add_argument("--time-signature", help="拍子（例: 3/4）。省略時はJSON内の値、CSVは 4/4")
+    parser.add_argument("--grid", type=int, metavar="N", help=f"量子化の細かさ（既定: {DEFAULT_GRID}）")
+    parser.add_argument("--strings", type=int, help="弦数のプリセット")
+    parser.add_argument("--tuning", help="開放弦を低い弦から音名のカンマ区切りで指定")
+    parser.add_argument("--max-fret", type=_max_fret_int, metavar="N", help=f"最大フレット（既定: {DEFAULT_MAX_FRET}）")
+    parser.add_argument("--max-span", type=_max_span_int, metavar="N", help="同時発音のフレット幅の上限")
+    parser.add_argument("--config", metavar="PATH", help="設定ファイル（TOML）のパス")
+    return parser
+
+
+def _verify(args) -> int:
+    """ノートファイルを読み、問題の一覧を標準出力に出す。失敗時は _Exit。"""
+    try:
+        path = validate_notes_path(args.notes)
+        doc = read_notes_json(path) if _is_notes_json(path) else None
+        notes = doc.notes if doc is not None else read_notes_csv(path)
+    except InputValidationError as e:
+        raise _fail(str(e), EXIT_INPUT_FILE) from None
+    bpm = args.bpm
+    if bpm is None:
+        if doc is None:
+            raise _fail("CSVの検証には --bpm が必須です（小節番号の計算に使います）")
+        bpm = doc.bpm
+        if not is_valid_bpm(bpm):
+            raise _fail(f"ノートJSONの bpm は {MIN_BPM:g}〜{MAX_BPM:g} の範囲にしてください", EXIT_INPUT_FILE)
+    _apply_config_file(args, doc)
+    try:
+        beats_per_bar, beat_unit = parse_time_signature(args.time_signature)
+    except ValueError as e:
+        raise _fail(f"--time-signature が不正です: {e}") from None
+    if args.grid not in GRIDS:
+        raise _fail(f"--grid は {', '.join(map(str, GRIDS))} のどれかで指定してください")
+    try:
+        check_time_signature_grid(beats_per_bar, beat_unit, args.grid)
+    except ValueError as e:
+        raise _fail(str(e)) from None
+    tuning = _resolve_tuning(args)
+    if tuning is None:
+        tuning = doc.tuning if doc is not None else STANDARD_TUNING
+    max_fret = args.max_fret if args.max_fret is not None else DEFAULT_MAX_FRET
+
+    problems = find_playability_problems(notes, tuning=tuning, max_fret=max_fret, max_span=args.max_span)
+    if problems:
+        bars = note_bar_numbers(
+            [p.start for p in problems],
+            bpm,
+            beats_per_bar,
+            beat_unit,
+            grid=args.grid,
+            all_starts=[n.start for n in notes],
+        )
+        lines = [VERIFY_FOUND.format(count=len(problems))]
+        for bar, p in zip(bars, problems):
+            name = "" if p.midi is None else midi_to_note_name(p.midi)
+            detail = VERIFY_DETAILS[p.kind].format(name=name, midi=p.midi, amount=p.amount)
+            lines.append(VERIFY_LINE.format(bar=bar, start=p.start, detail=detail))
+        report = "\n".join(lines)
+    else:
+        report = VERIFY_OK.format(count=len(notes))
+    _write_output(report, _Inputs(path, None, None, None, ""), args)
+    return EXIT_VERIFY_PROBLEMS if problems else 0
+
+
+def _run_verify(argv: list[str]) -> int:
+    args = build_verify_parser().parse_args(argv)
+    try:
+        return _verify(args)
+    except _Exit as e:
+        return e.code
+
+
 def _run(argv: list[str] | None, stack: contextlib.ExitStack) -> int:
     if argv is None:
         argv = sys.argv[1:]
     if argv == ["doctor"]:  # サブコマンド。通常のTAB生成の引数解析には触れない
         return _run_doctor()
+    if argv[:1] == ["verify"]:  # サブコマンド。モデルは読み込まない
+        return _run_verify(argv[1:])
     parser = build_parser()
     args = parser.parse_args(argv)
     if not args.input and not args.from_notes:
