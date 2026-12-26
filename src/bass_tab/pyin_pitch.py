@@ -17,6 +17,8 @@ from .transcribe import DEFAULT_MIN_DURATION, RawNote, TranscriptionError
 SAMPLE_RATE = 22050  # 読み込み時にこの値へ揃える（pYIN を速くするため）
 FMIN_NOTE = "B0"  # 検出する最低音（5弦ベースの B0 まで）
 FMAX_NOTE = "G4"  # 検出する最高音
+FMIN_MIDI = 23  # FMIN_NOTE の MIDI 番号
+FMAX_MIDI = 67  # FMAX_NOTE の MIDI 番号
 PYIN_FRAME_LENGTH = 4096
 RMS_FRAME_LENGTH = 2048
 HOP_LENGTH = 256
@@ -53,11 +55,15 @@ def pyin_range_midi(
 ) -> tuple[int, int] | None:
     """チューニングから pYIN で探す音域 ``(最低MIDI, 最高MIDI)`` を決める（純粋関数）。
 
-    最低弦の少し下〜最高弦+max_fret の少し上。``tuning`` 省略時は None（既定の B0〜G4 を使う）。
+    最低弦の少し下〜最高弦+24フレット（``max_fret`` がそれより大きければ ``max_fret``）の少し上で、
+    B0〜G4 より狭くはしない。探索音域を狭めると、上限を超える音が1オクターブ下などに化けるため、
+    ``max_fret`` による音域の制限は検出後に行う。``tuning`` 省略時は None（既定の B0〜G4 を使う）。
     """
     if not tuning:
         return None
-    return max(0, min(tuning) - RANGE_MARGIN), max(tuning) + max_fret + RANGE_MARGIN
+    low = min(FMIN_MIDI, min(tuning) - RANGE_MARGIN)
+    high = max(tuning) + max(max_fret, DEFAULT_MAX_FRET) + RANGE_MARGIN
+    return max(0, low), max(FMAX_MIDI, high)
 
 
 def estimate_tuning_cents(f0_hz_list: Sequence[float]) -> float:
@@ -312,7 +318,7 @@ def detect_notes(
 
     チューニングずれの警告は ``notify(message, warning=True)`` に渡す（省略時は出力しない）。
 
-    ``tuning`` を渡すと、探す音域をその開放弦と ``max_fret`` から決める。省略時は B0〜G4。
+    ``tuning`` を渡すと、探す音域を :func:`pyin_range_midi` で決める。省略時は B0〜G4。
     """
     librosa = importlib.import_module("librosa")
     import numpy as np

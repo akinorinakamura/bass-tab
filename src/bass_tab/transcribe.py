@@ -279,16 +279,20 @@ def transcribe(
     ``stats`` を渡すと、音域外で除外した数とオクターブ補正した数を加算する。
     ``transpose`` は、検出後に呼び出し側が移調する半音数。移調前の音が移調後に弾ける音域へ入るよう、
     検出・補正・音域フィルタの音域を ``-transpose`` だけずらす。戻り値は移調前の音程のまま。
+    ただし pYIN の探索音域は、ずらす前の調弦の分も含めて狭めない。
     """
     if engine not in ENGINES:
         raise ValueError(f"engine は {', '.join(ENGINES)} のどれかにしてください: {engine}")
-    tuning = tuple(t - transpose for t in tuning)
+    original_tuning = tuple(tuning)
+    tuning = tuple(t - transpose for t in original_tuning)
     freq_scale = 2.0 ** (-transpose / 12)
     src = validate_audio_path(bass_wav, max_size_bytes=max_size_bytes)
     if engine == "pyin":
         from .pyin_pitch import transcribe_pyin
 
-        detected = transcribe_pyin(src, min_duration, raw_out, tuning, max_fret, notify, stats)
+        # 探索音域は移調で狭めない（音域外の除外・補正は検出後に行う）
+        search_tuning = tuple(sorted({*original_tuning, *tuning}))
+        detected = transcribe_pyin(src, min_duration, raw_out, search_tuning, max_fret, notify, stats)
         notes = _fold(detected, tuning, max_fret, fold_octave, notify, stats)
         if stats is not None:
             stats.out_of_range += count_out_of_range(notes, min(tuning), max(tuning) + max_fret)
