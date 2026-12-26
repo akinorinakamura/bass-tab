@@ -124,17 +124,32 @@ python -m pytest -q -m "not slow"
 
 ## モデルを使う場合の導入手順
 
-実際に Demucs / Basic Pitch を動かす場合は、`ml` の追加依存を入れます。
+実際の音源を処理するには追加依存を入れます。既定の音程検出（pYIN）だけを使うか、Basic Pitch も使うかで手順が変わります。
 
-- Python 3.11 を推奨します（3.13 以降は tensorflow が入らないことがあります）
-- `ml` には `numpy<2` が含まれます（basic-pitch 0.4 が使う tensorflow 2.14 が numpy 2 に未対応のため）
-- GPU がない環境では、先に CPU 版の torch / torchaudio を入れます
+GPU がない環境では、どちらの場合も先に CPU 版の torch / torchaudio を入れます。
 
 ```bash
 # GPU がない場合のみ（先に実行）
 pip install torch torchaudio --index-url https://download.pytorch.org/whl/cpu
+```
 
+### 既定の構成（pYIN、Python 3.12）
+
+```bash
 pip install -e ".[ml]"
+
+# 動作確認
+python -c "import demucs, librosa; print('OK')"
+```
+
+### Basic Pitch も使う場合（`--engine basic-pitch`、Python 3.11）
+
+- Python 3.11 を推奨します（3.12 では導入に失敗する可能性があり、3.13 以降は tensorflow が入らないことがあります）
+- `basic-pitch` の追加依存には `numpy<2` が含まれます（basic-pitch 0.4 が使う tensorflow 2.14 が numpy 2 に未対応のため）
+- これまで `ml` だけで Basic Pitch を使っていた場合、環境を作り直すときは `basic-pitch` の指定も必要です
+
+```bash
+pip install -e ".[ml,basic-pitch]"
 
 # 動作確認
 python -c "import basic_pitch.inference, demucs, librosa; print('OK')"

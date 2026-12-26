@@ -39,7 +39,7 @@ def test_missing_required_exits_nonzero(capsys):
     out = capsys.readouterr().out
     assert code != 0
     assert "× librosa" in out
-    assert "pip install .[ml]" in out
+    assert 'pip install ".[ml]"' in out
     assert "必須の依存が足りません: librosa" in out
 
 
@@ -73,9 +73,33 @@ def test_doctor_does_not_touch_models_or_audio():
         m.assert_not_called()
 
 
-def test_dependency_list_matches_pyproject_extras():
+def _extras():
     data = tomllib.loads((ROOT / "pyproject.toml").read_text(encoding="utf-8"))
-    extras = {re.split(r"[<>=!~\[;\s]", spec)[0] for spec in data["project"]["optional-dependencies"]["ml"]}
+    return data["project"]["optional-dependencies"]
+
+
+def _dist_name(spec):
+    return re.split(r"[<>=!~\[;\s]", spec)[0]
+
+
+def test_basic_pitch_is_separate_extra():
+    optional = _extras()
+    assert "basic-pitch" not in {_dist_name(s) for s in optional["ml"]}
+    assert "numpy<2" not in optional["ml"]
+    assert "basic-pitch" in {_dist_name(s) for s in optional["basic-pitch"]}
+    assert "numpy<2" in optional["basic-pitch"]
+
+
+def test_missing_basic_pitch_shows_its_extra():
+    report = doctor.format_report(doctor.run_checks(_finder_missing("basic_pitch"), _which_found))
+    assert 'pip install ".[basic-pitch]"' in report
+    assert 'pip install ".[ml]"' not in report
+    assert "Python 3.11 を推奨" in report
+
+
+def test_dependency_list_matches_pyproject_extras():
+    optional = _extras()
+    extras = {_dist_name(spec) for key in ("ml", "basic-pitch") for spec in optional[key]}
     listed = {d.package for d in doctor.DEPENDENCIES if d.package}
     assert listed == extras
     assert all(d.package for d in doctor.DEPENDENCIES if d.kind == "module")

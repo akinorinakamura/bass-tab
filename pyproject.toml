@@ -7,7 +7,9 @@ dependencies = []
 
 [project.optional-dependencies]
 # 重いモデル群。CIには入れない（テストはモックで行う）
-ml = ["numpy<2", "demucs", "basic-pitch", "librosa", "pretty_midi"]
+ml = ["numpy", "demucs", "librosa", "pretty_midi"]
+# --engine basic-pitch を使う場合だけ追加する。tensorflow が numpy 2 に未対応なので numpy<2 に固定
+basic-pitch = ["numpy<2", "basic-pitch"]
 
 [project.scripts]
 bass-tab = "bass_tab.cli:main"
