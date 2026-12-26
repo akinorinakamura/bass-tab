@@ -18,6 +18,9 @@ from .audio_input import (
     DEFAULT_MAX_DURATION_SEC,
     DEFAULT_MAX_SIZE_BYTES,
     InputValidationError,
+    MissingSoundFileError,
+    SEGMENT_EXTENSIONS,
+    TooLongError,
     audio_duration_seconds,
     check_duration,
     low_volume_warning,
@@ -678,14 +681,14 @@ def build_parser() -> argparse.ArgumentParser:
         "--start",
         type=_non_negative_finite_float,
         metavar="SEC",
-        help="処理を始める位置（秒）。省略時は曲の先頭。警告などの秒数は、この位置を 0 として数える"
+        help="処理を始める位置（秒、WAV / FLAC / OGG のみ）。省略時は曲の先頭。警告などの秒数は、この位置を 0 として数える"
         "（--timestamps の時刻は元の音源の時刻）",
     )
     parser.add_argument(
         "--end",
         type=_non_negative_finite_float,
         metavar="SEC",
-        help="処理を終える位置（秒）。省略時は曲の末尾",
+        help="処理を終える位置（秒、WAV / FLAC / OGG のみ）。省略時は曲の末尾",
     )
     parser.add_argument(
         "--trim",
@@ -961,7 +964,12 @@ def _validate_inputs(args, config: PipelineConfig, stack: contextlib.ExitStack) 
     work_input = str(input_path)  # 検証済みの解決パス。区間指定があるときは、切り出した一時WAVに差し替える
     if notes_from_csv is None and (args.start is not None or args.end is not None):
         try:
-            work_input = str(stack.enter_context(trimmed_wav(input_path, args.start, args.end)))
+            segment = trimmed_wav(input_path, args.start, args.end, max_seconds=config.max_duration)
+            work_input = str(stack.enter_context(segment))
+        except MissingSoundFileError as e:
+            raise _fail(str(e), EXIT_PROCESSING_FAILED) from None
+        except TooLongError as e:
+            raise _fail(str(e), EXIT_INPUT_FILE) from None
         except InputValidationError as e:
             raise _fail(f"--start / --end が不正です: {e}") from None
     if notes_from_csv is None:  # 分離などの重い処理の前に、再生時間を検査する
@@ -1399,9 +1407,13 @@ def _plan_batch(args, config: PipelineConfig | None = None) -> list[tuple[str, P
     for item, out_path in plan:
         try:
             input_path = validate_audio_path(item, max_size_bytes=max_size)
-            duration = audio_duration_seconds(input_path, max_duration)
+            # 区間を切り出せる形式で区間指定があれば、切り出し後の長さで判定する
+            segmented = (args.start is not None or args.end is not None) and (
+                input_path.suffix.lower() in SEGMENT_EXTENSIONS
+            )
+            duration = audio_duration_seconds(input_path, None if segmented else max_duration)
             if duration is not None:
-                if input_path.suffix.lower() == ".wav":  # 区間指定があれば、切り出し後の長さで判定する
+                if segmented:
                     end = duration if args.end is None else min(args.end, duration)
                     duration = end - max(args.start or 0.0, 0.0)  # 負の開始位置は、1曲ごとの検証で弾く
                 check_duration(duration, max_duration)

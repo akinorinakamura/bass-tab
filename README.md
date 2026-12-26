@@ -12,7 +12,7 @@
 bass-tab input.wav -o out.txt
 ```
 
-対応する入力形式は WAV（.wav）・FLAC（.flac）・OGG（.ogg）・MP3（.mp3）です。拡張子だけでなく、ファイルの先頭（ヘッダー）も確認します。`--start` / `--end`（区間指定）は WAV だけで使えます。
+対応する入力形式は WAV（.wav）・FLAC（.flac）・OGG（.ogg）・MP3（.mp3）です。拡張子だけでなく、ファイルの先頭（ヘッダー）も確認します。`--start` / `--end`（区間指定）は WAV・FLAC・OGG で使えます（MP3 は不可）。FLAC / OGG の区間指定には `soundfile`（`librosa` と一緒に入る。なければ `pip install soundfile`）が必要です。指定区間を一時WAVに書き出して処理し、終了後に削除します。
 
 MP3 の読み込みには、libsndfile 1.1 以上を使う `soundfile` が必要です。分離（Demucs）には `ffmpeg` のインストールも推奨します。読めないときは `ffmpeg -i input.mp3 output.wav` で WAV に変換してください。MP3 の長さはヘッダーの値を使わず、順に読んで数えます。
 
@@ -63,7 +63,7 @@ bass-tab verify notes_clean.json
 | `--min-note-ms` | これより短いノートを除く最小ノート長（ミリ秒）。既定 50。大きくするとゴーストノートや残りかすが減り、小さくすると細かいフレーズが残る。除外した件数は要約に出る |
 | `--min-confidence` | 音の確からしさ（0〜1）がこれ未満のノートを除く。既定 0（除かない）。pYIN 方式のときだけ有効 |
 | `--min-velocity-ratio` | 音量が曲全体の中央値のこの倍率未満のノートを除く（例: 0.3）。省略時は除かない。`--from-notes` で読んだノートには音量がないので効かない。除外した件数は要約に出る |
-| `--start` | 処理を始める位置（秒）。「割当不可の音」などの秒数は、この位置を 0 として数える（`--timestamps` の時刻だけは元の音源の時刻） |
+| `--start` | 処理を始める位置（秒。WAV / FLAC / OGG のみ）。「割当不可の音」などの秒数は、この位置を 0 として数える（`--timestamps` の時刻だけは元の音源の時刻） |
 | `--end` | 処理を終える位置（秒） |
 | `--engine` | 音程検出の方式（`--help` で選択肢を確認できる） |
 | `--debug-dir` | 途中経過（bass.wav・ノートCSV・MIDI・summary.txt）を保存するディレクトリ |
