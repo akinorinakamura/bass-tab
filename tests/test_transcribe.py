@@ -136,6 +136,36 @@ def test_transcribe_wraps_model_error(tmp_path, monkeypatch):
         _bp_transcribe(_make_wav(tmp_path / "bass.wav"))
 
 
+def test_transcribe_keeps_predict_output_off_stdout(tmp_path, monkeypatch, capsys):
+    _fake_basic_pitch(monkeypatch, [])
+
+    def predict(path, **kwargs):
+        print(f"Predicting MIDI for {path}...")
+        return None, None, [(0.0, 0.5, 40, 0.8, None)]
+
+    sys.modules["basic_pitch.inference"].predict = predict
+    notes = _bp_transcribe(_make_wav(tmp_path / "bass.wav"))
+    assert [n.midi for n in notes] == [40]
+    captured = capsys.readouterr()
+    assert captured.out == ""
+    assert "Predicting MIDI for" in captured.err
+
+
+def test_transcribe_restores_stdout_when_predict_fails(tmp_path, monkeypatch, capsys):
+    _fake_basic_pitch(monkeypatch, [])
+
+    def predict(path, **kwargs):
+        print("Predicting MIDI for ...")
+        raise RuntimeError("boom")
+
+    sys.modules["basic_pitch.inference"].predict = predict
+    before = sys.stdout
+    with pytest.raises(TranscriptionError, match="boom"):
+        _bp_transcribe(_make_wav(tmp_path / "bass.wav"))
+    assert sys.stdout is before
+    assert capsys.readouterr().out == ""
+
+
 def test_clean_range_and_duration_boundaries():
     notes = [Note(0, 0.5, 27), Note(1, 0.5, 28), Note(2, 0.5, 67), Note(3, 0.5, 68),
              Note(4, 0.049, 40), Note(5, 0.05, 40)]
