@@ -14,6 +14,16 @@ from bass_tab.models import DEFAULT_MAX_FRET, STANDARD_TUNING, Assignment, Note
 CHORD_TOLERANCE = 0.02
 # 和音で押さえるフレット幅の上限（開放弦は除く）
 MAX_CHORD_SPAN = 4
+# 左手を動かさずに押さえられるフレット数（人差し指のフレットから数える）
+HAND_SPAN = 4
+# 手の位置を1フレット動かすコスト
+SHIFT_COST = 20
+# 弦を1本移るコスト（手の移動よりずっと小さくする）
+STRING_CHANGE_COST = 2
+# 押弦のフレット1つ分のコスト。低いポジションと開放弦を選びやすくする
+FRET_HEIGHT_COST = 1
+# 開放弦を1回使うコスト。大きくするほど開放弦を避ける
+OPEN_STRING_COST = 0
 # 1グループで探索対象にする音数の上限（弦数に対する倍率）
 MAX_GROUP_CANDIDATES_PER_STRING = 2
 # 1グループで残す割り当て候補（Viterbi の状態）の上限
@@ -148,12 +158,15 @@ def _candidates(
     ]
 
 
-def _cost(combo: tuple[tuple[int, int], ...], prev_fret: int | None) -> tuple:
+def _cost(combo: tuple[tuple[int, int], ...]) -> tuple[int, int]:
+    """combo 自体のコスト（直前の状態によらない分）。比較は先頭の値、同点ならフレット合計。"""
     frets = [f for _, f in combo]
-    fretted = [f for f in frets if f > 0]
-    ref = 0 if prev_fret is None else prev_fret
-    move = sum(abs(f - ref) for f in fretted)
-    return (move, sum(frets))
+    fretsum = sum(frets)
+    return (FRET_HEIGHT_COST * fretsum + OPEN_STRING_COST * frets.count(0), fretsum)
+
+
+def _mean_string(combo: tuple[tuple[int, int], ...]) -> float:
+    return sum(s for s, _ in combo) / len(combo)
 
 
 def _valid(combo: tuple[tuple[int, int], ...]) -> bool:
@@ -226,44 +239,68 @@ def _group_options(
         narrow = [o for o in found if _span(o) <= max_span]
         if narrow:
             found = narrow
-    found.sort(key=lambda o: _cost(tuple(o.values()), None))
+    found.sort(key=lambda o: _cost(tuple(o.values())))
     return found[:MAX_OPTIONS_PER_GROUP]
 
 
-def _position(option: Option) -> int | None:
-    """候補を弾いた後の手の位置（押弦の平均フレット）。開放弦のみなら None。"""
+def _hand_positions(option: Option) -> list[int]:
+    """候補を押さえられる手の位置（人差し指のフレット）の一覧。開放弦のみなら空。
+
+    フレット幅が HAND_SPAN に収まらない和音は、一番低い押弦に人差し指を置く。
+    """
     fretted = [f for _, f in option.values() if f > 0]
-    return round(sum(fretted) / len(fretted)) if fretted else None
+    if not fretted:
+        return []
+    high = min(fretted)
+    low = max(1, max(fretted) - HAND_SPAN + 1)
+    return list(range(low, high + 1)) if low <= high else [high]
+
+
+# (累積コスト(コスト, フレット合計), 手の位置, 弦の位置, 直前の状態index, 候補index)
+_State = tuple[tuple[float, int], "int | None", "float | None", int, int]
 
 
 def _viterbi(options: list[list[Option]]) -> list[int]:
     """各グループの候補から、曲全体のコスト合計が最小になる並びを選ぶ。
 
     返り値は各グループで選んだ候補の index。options の各要素は空でないこと。
-    開放弦のみの候補は、直前までの最良経路の手の位置を引き継ぐ。
+    状態は (候補, 手の位置) で、開放弦のみの候補は直前の手の位置を引き継ぐ。
+    手の位置はフレット数以下なので、状態数は音数に比例する。
     """
-    # 状態 = (累積コスト(移動量, フレット合計), 手の位置, 直前の状態index)
-    prev_states: list[tuple[tuple, int | None, int]] = [((0, 0), None, -1)]
-    history: list[list[tuple[tuple, int | None, int]]] = []
+    prev_states: list[_State] = [((0, 0), None, None, -1, -1)]
+    history: list[list[_State]] = []
     for opts in options:
-        cur = []
-        for opt in opts:
+        cur: list[_State] = []
+        for oi, opt in enumerate(opts):
             combo = tuple(opt.values())
-            pos = _position(opt)
-            best = None
-            for pi, (total, ppos, _) in enumerate(prev_states):
-                move, fretsum = _cost(combo, ppos)
-                cand = ((total[0] + move, total[1] + fretsum), ppos if pos is None else pos, pi)
-                if best is None or cand[0] < best[0]:
-                    best = cand
-            cur.append(best)
+            string = _mean_string(combo)
+            own_cost, fretsum = _cost(combo)
+            hands: list[int | None] = list(_hand_positions(opt))
+            carried = not hands
+            if carried:
+                hands = list(dict.fromkeys(state[1] for state in prev_states))
+            for hand in hands:
+                best = None
+                for pi, (total, phand, pstring, _, _) in enumerate(prev_states):
+                    if carried and phand != hand:
+                        continue
+                    cost = own_cost
+                    # まだ押弦していない（None）間は、手の移動を数えない
+                    if hand is not None and phand is not None:
+                        cost += SHIFT_COST * abs(hand - phand)
+                    if pstring is not None:
+                        cost += STRING_CHANGE_COST * abs(string - pstring)
+                    acc = (total[0] + cost, total[1] + fretsum)
+                    if best is None or acc < best[0]:
+                        best = (acc, hand, string, pi, oi)
+                cur.append(best)
         history.append(cur)
         prev_states = cur
     k = min(range(len(prev_states)), key=lambda i: prev_states[i][0])
     picks: list[int] = []
     for states in reversed(history):
-        picks.append(k)
-        k = states[k][2]
+        picks.append(states[k][4])
+        k = states[k][3]
     picks.reverse()
     return picks
 
@@ -279,7 +316,8 @@ def assign_fingering(
     ``max_span``（任意）を指定すると、同時発音のフレット幅がそれ以内に収まる運指を優先する。
     収まる運指がない同時発音では、これまでどおり最小コストの運指を使う。
 
-    曲全体のフレット移動の合計が最小になる候補を、動的計画法（Viterbi）で選ぶ。
+    左手の移動（HAND_SPAN フレットの範囲内は移動なし）、弦移動、押弦の高さのコストの
+    合計が曲全体で最小になる候補を、動的計画法（Viterbi）で選ぶ。
     出せない音は例外にせず ``unplayable`` に入れる。
     ``tuning`` は低い弦から高い弦の順（昇順）の開放弦 MIDI 番号。
     弦番号は 1 = 最も高い弦。
