@@ -528,11 +528,11 @@ class PipelineResult:
 
 
 def build_parser() -> argparse.ArgumentParser:
-    parser = argparse.ArgumentParser(prog="bass-tab", description="WAV からベースのTAB譜を作る")
+    parser = argparse.ArgumentParser(prog="bass-tab", description="音源（WAV / FLAC / OGG / MP3）からベースのTAB譜を作る")
     parser.add_argument(
         "input",
         nargs="*",
-        help="入力の音源ファイル（WAV / FLAC / OGG）。複数指定すると、-o に指定したディレクトリへ入力ごとに書き出す",
+        help="入力の音源ファイル（WAV / FLAC / OGG / MP3）。複数指定すると、-o に指定したディレクトリへ入力ごとに書き出す",
     )
     parser.add_argument(
         "--from-notes",
@@ -1284,7 +1284,7 @@ def _format_minutes(seconds: float) -> str:
 
 
 def format_dry_run(inputs: _Inputs, args, config: PipelineConfig) -> str:
-    """--dry-run の要約文を作る。重い処理は行わない（長さは入力のヘッダから読むだけ）。"""
+    """--dry-run の要約文を作る。重い処理は行わない（長さを調べるだけ。MP3 は順に読んで数える）。"""
     lines = ["[dry-run] 検証に成功しました。処理は実行しません"]
     lines.append(f"  入力: {inputs.input_path}")
     duration = None

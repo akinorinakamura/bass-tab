@@ -21,6 +21,13 @@ class DemucsNotInstalledError(SeparationError):
     """Demucs が未導入。"""
 
 
+def _mp3_hint(src: Path) -> str:
+    """MP3 のデコードは環境（ffmpeg の有無など）に左右されるので、失敗時に添える対処法。"""
+    if src.suffix.lower() != ".mp3":
+        return ""
+    return "。MP3を読めない可能性があります。ffmpeg をインストールするか、WAVに変換してから指定してください"
+
+
 def separate_bass(
     wav_path: str | os.PathLike[str],
     work_dir: str | os.PathLike[str],
@@ -48,9 +55,9 @@ def separate_bass(
     except SystemExit as e:
         # demucs は失敗時に sys.exit することがある
         if e.code not in (0, None):
-            raise SeparationError(f"Demucs が失敗しました（終了コード: {e.code}）") from None
+            raise SeparationError(f"Demucs が失敗しました（終了コード: {e.code}）{_mp3_hint(src)}") from None
     except Exception as e:
-        raise SeparationError(f"Demucs が失敗しました: {e}") from e
+        raise SeparationError(f"Demucs が失敗しました: {e}{_mp3_hint(src)}") from e
 
     # 出力は <out>/<モデル名>/<入力のファイル名(拡張子なし)>/bass.wav。版差に備えて探索もする
     expected = out_dir / MODEL_NAME / src.stem / "bass.wav"
