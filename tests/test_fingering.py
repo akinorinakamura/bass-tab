@@ -204,9 +204,9 @@ def test_work_scales_linearly_with_note_count(monkeypatch):
 
 
 def test_long_input_result_is_deterministic_regression():
-    # 候補の近い音が続いても、移動の少ない弦が選ばれ続ける（結果を固定）
+    # 候補の近い音が続いても、手を動かさずに弾ける弦が選ばれ続ける（結果を固定）
     r = assign_fingering([n(45, 0.0), n(50, 1.0), n(45, 2.0), n(50, 3.0)])
-    assert [(a.string, a.fret) for a in r.assignments] == [(1, 2), (1, 7), (2, 7), (1, 7)]
+    assert [(a.string, a.fret) for a in r.assignments] == [(2, 7), (1, 7), (2, 7), (1, 7)]
     assert assign_fingering(_melody(300)) == assign_fingering(_melody(300))
 
 
@@ -234,9 +234,34 @@ def _movement(frets):
     return sum(abs(a - b) for a, b in zip(f, f[1:]))
 
 
-def _dp_movement(midis):
+def _path_cost(path):
+    """単音の (弦index, フレット) 列のコスト。手の位置は最も安くなるように選ぶ。"""
+    from bass_tab import fingering as f
+
+    best = {None: 0}  # 手の位置 → 累積コスト
+    prev_string = None
+    for string, fret in path:
+        own = f.FRET_HEIGHT_COST * fret + f.OPEN_STRING_COST * (fret == 0)
+        if prev_string is not None:
+            own += f.STRING_CHANGE_COST * abs(string - prev_string)
+        prev_string = string
+        if fret == 0:
+            best = {hand: cost + own for hand, cost in best.items()}
+            continue
+        best = {
+            hand: own
+            + min(
+                cost + (0 if prev is None else f.SHIFT_COST * abs(hand - prev))
+                for prev, cost in best.items()
+            )
+            for hand in range(max(1, fret - f.HAND_SPAN + 1), fret + 1)
+        }
+    return min(best.values())
+
+
+def _dp_path(midis):
     r = assign_fingering([n(m, i * 0.5) for i, m in enumerate(midis)])
-    return _movement([a.fret for a in r.assignments])
+    return [(4 - a.string, a.fret) for a in r.assignments]
 
 
 def test_dp_never_worse_than_greedy_and_sometimes_better():
@@ -246,8 +271,8 @@ def test_dp_never_worse_than_greedy_and_sometimes_better():
     strictly_better = 0
     for _ in range(300):
         midis = [rng.randint(33, 55) for _ in range(rng.randint(3, 8))]
-        greedy = _movement([f for _, f in _greedy_frets(midis)])
-        dp = _dp_movement(midis)
+        greedy = _path_cost(_greedy_frets(midis))
+        dp = _path_cost(_dp_path(midis))
         assert dp <= greedy, midis
         strictly_better += dp < greedy
     assert strictly_better > 0

@@ -61,6 +61,30 @@ FINGERING_PHRASES = {
 }
 
 
+def db_major_scale() -> list[Note]:
+    """D♭メジャースケール（開放弦を使わず、1つのポジションで弾ける）。"""
+    return _seq([37, 39, 41, 42, 44, 46, 48, 49])
+
+
+def db_major_scale_up_down() -> list[Note]:
+    """D♭メジャースケールの上昇・下降。"""
+    up = [37, 39, 41, 42, 44, 46, 48, 49]
+    return _seq(up + up[-2::-1])
+
+
+def b_major_arpeggio() -> list[Note]:
+    """Bメジャーのアルペジオ（開放弦を使わないポジション固定の音型）。"""
+    return _seq([35, 39, 42, 47, 42, 39, 35])
+
+
+# 左手の位置を固定して弾けるフレーズ
+POSITION_PHRASES = {
+    "db_major_scale": db_major_scale,
+    "db_major_scale_up_down": db_major_scale_up_down,
+    "b_major_arpeggio": b_major_arpeggio,
+}
+
+
 PHRASES = {
     "scale": scale,
     "root_notes": root_notes,
