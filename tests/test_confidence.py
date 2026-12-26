@@ -146,7 +146,8 @@ def test_detect_notes_confidence_high_for_clear_and_low_for_noisy(monkeypatch):
     lib.hz_to_midi = lambda hz: 40.0
     prob = np.array([0.95] * 20 + [0.2] * 20)
     lib.pyin = lambda y, **kw: (np.full(40, 100.0), np.ones(40, dtype=bool), prob)
-    lib.feature = types.SimpleNamespace(rms=lambda **kw: np.ones((1, 40)))
+    rms = np.array([1.0] * 16 + [0.5] * 4 + [1.0] * 20)  # 20 で音量が上がる（弾き直し）
+    lib.feature = types.SimpleNamespace(rms=lambda **kw: rms[None, :])
     lib.onset = types.SimpleNamespace(onset_detect=lambda **kw: np.array([20]))
     monkeypatch.setitem(sys.modules, "librosa", lib)
     kept, _ = detect_notes(np.zeros(100), 22050, min_duration=0.0)
