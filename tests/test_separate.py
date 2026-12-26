@@ -81,7 +81,7 @@ def test_demucs_missing_raises_guidance(tmp_path, monkeypatch):
 
 
 def test_invalid_input_rejected(tmp_path, fake_demucs):
-    bad = tmp_path / "song.mp3"
+    bad = tmp_path / "song.m4a"
     bad.write_bytes(b"x")
     with pytest.raises(InputValidationError):
         separate_bass(bad, tmp_path)

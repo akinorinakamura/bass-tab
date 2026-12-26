@@ -47,7 +47,7 @@ def test_all_cli_options_are_documented():
 def test_supported_input_formats_are_documented():
     from bass_tab.audio_input import AUDIO_EXTENSIONS
 
-    assert AUDIO_EXTENSIONS == (".wav", ".flac", ".ogg")
+    assert AUDIO_EXTENSIONS == (".wav", ".flac", ".ogg", ".mp3")
     missing = [e for e in AUDIO_EXTENSIONS if e not in README]
     assert not missing, f"README に書かれていない対応形式: {missing}"
 

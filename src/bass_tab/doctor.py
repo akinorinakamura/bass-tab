@@ -28,7 +28,7 @@ class Dependency:
 DEPENDENCIES: tuple[Dependency, ...] = (
     Dependency("numpy", "module", "numpy", True, "数値計算", package="numpy"),
     Dependency("librosa", "module", "librosa", True, "BPM検出・音程検出（pYIN）", package="librosa"),
-    Dependency("demucs", "module", "demucs", False, "ベースの音源分離（--no-separate なら不要）", package="demucs"),
+    Dependency("demucs","module", "demucs", False, "ベースの音源分離（--no-separate なら不要）", package="demucs"),
     Dependency(
         "basic-pitch",
         "module",
@@ -44,7 +44,7 @@ DEPENDENCIES: tuple[Dependency, ...] = (
         "command",
         "ffmpeg",
         False,
-        "一部の音声形式の読み込み",
+        "MP3 入力の音源分離など、一部の音声形式の読み込み",
         hint="OS のパッケージマネージャーで ffmpeg をインストールしてください（例: sudo apt install ffmpeg）",
     ),
 )

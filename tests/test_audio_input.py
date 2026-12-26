@@ -70,7 +70,7 @@ def test_missing_file_rejected(tmp_path):
 
 
 def test_wrong_extension_rejected(tmp_path):
-    p = tmp_path / "a.mp3"
+    p = tmp_path / "a.m4a"
     p.write_bytes(b"x")
     with pytest.raises(InputValidationError, match="拡張子"):
         validate_audio_path(p)
@@ -99,11 +99,11 @@ def test_flac_magic_in_ogg_rejected(tmp_path):
 
 
 def test_unsupported_extension_message_lists_formats(tmp_path):
-    p = tmp_path / "a.mp3"
+    p = tmp_path / "a.m4a"
     p.write_bytes(b"ID3")
     with pytest.raises(InputValidationError) as ei:
         validate_audio_path(p)
-    for ext in (".wav", ".flac", ".ogg"):
+    for ext in (".wav", ".flac", ".ogg", ".mp3"):
         assert ext in str(ei.value)
 
 

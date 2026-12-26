@@ -1,8 +1,9 @@
-"""入力音源（WAV / FLAC / OGG）・出力先パスの検証。"""
+"""入力音源（WAV / FLAC / OGG / MP3）・出力先パスの検証。"""
 from __future__ import annotations
 
 import contextlib
 import importlib
+import mmap
 import os
 import shutil
 import stat
@@ -27,7 +28,7 @@ _MAX_HEADER_CHUNKS = 1000
 
 
 # 入力に使える拡張子（ここ1か所で管理する）。WAV以外は先頭のマジックバイトも検証する
-AUDIO_EXTENSIONS = (".wav", ".flac", ".ogg")
+AUDIO_EXTENSIONS = (".wav", ".flac", ".ogg", ".mp3")
 SUPPORTED_FORMATS_TEXT = " / ".join(AUDIO_EXTENSIONS)
 _MAGIC_BYTES = {".flac": b"fLaC", ".ogg": b"OggS"}
 
@@ -67,10 +68,27 @@ def _has_valid_wav_header(f) -> bool:
     return False
 
 
+def _has_valid_mp3_header(f) -> bool:
+    """ID3v2 タグ、または MPEG Layer III のフレーム同期で始まるかを確認する。"""
+    head = f.read(10)
+    if head[:3] == b"ID3":
+        # バージョンは 2.2〜2.4。タグの長さ（4バイト）は、各バイトの最上位ビットが 0
+        return len(head) == 10 and head[3] in (2, 3, 4) and all(b < 0x80 for b in head[6:10])
+    if len(head) < 4 or head[0] != 0xFF or head[1] & 0xE0 != 0xE0:
+        return False
+    version = (head[1] >> 3) & 3  # 1 は予約
+    layer = (head[1] >> 1) & 3  # 1 が Layer III
+    bitrate_index = head[2] >> 4  # 15 は不正
+    rate_index = (head[2] >> 2) & 3  # 3 は予約
+    return version != 1 and layer == 1 and bitrate_index != 15 and rate_index != 3
+
+
 def _has_valid_header(f, suffix: str) -> bool:
-    """拡張子に応じて、中身のヘッダー（WAV: RIFF/WAVE+fmt、FLAC: fLaC、OGG: OggS）を確認する。"""
+    """拡張子に応じて、中身のヘッダー（WAV: RIFF/WAVE+fmt、FLAC: fLaC、OGG: OggS、MP3: ID3 かフレーム同期）を確認する。"""
     if suffix == ".wav":
         return _has_valid_wav_header(f)
+    if suffix == ".mp3":
+        return _has_valid_mp3_header(f)
     return f.read(4) == _MAGIC_BYTES[suffix]
 
 
@@ -276,7 +294,53 @@ _UNKNOWN_DURATION_MSG = "音源の長さを調べられません（壊れてい�
 _TOO_LONG_HINT = "--start / --end（WAVのみ）で区間を指定するか、--max-duration-min で上限を変えてください"
 
 
-def _count_frames(soundfile, path: str, limit: float) -> int:
+_UNREADABLE_MP3_MSG = (
+    "MP3を読み込めません: {path}（{detail}）。ファイルが壊れているか、この環境がMP3に対応していません。"
+    "対処: libsndfile 1.1 以上を使う soundfile を入れる（pip install -U soundfile）か、"
+    "WAVに変換してから指定してください（例: ffmpeg -i input.mp3 output.wav）"
+)
+
+
+# MPEG Layer III のビットレート（kbps）。添字はヘッダーの値（0 は自由形式）
+_MP3_BITRATES_V1 = (0, 32, 40, 48, 56, 64, 80, 96, 112, 128, 160, 192, 224, 256, 320)
+_MP3_BITRATES_V2 = (0, 8, 16, 24, 32, 40, 48, 56, 64, 80, 96, 112, 128, 144, 160)
+# サンプルレート（Hz）。キーはヘッダーの版（3: MPEG1、2: MPEG2、0: MPEG2.5）
+_MP3_SAMPLE_RATES = {3: (44100, 48000, 32000), 2: (22050, 24000, 16000), 0: (11025, 12000, 8000)}
+
+
+def _mp3_frame_seconds(path: str | os.PathLike[str], limit: float) -> float:
+    """MP3 のフレームヘッダーを辿って長さ（秒）を数える。limit を超えた時点で打ち切る。
+
+    libsndfile は Xing ヘッダーが示す長さまでしか読まないので、長さを偽ったファイルはこちらで見つける。
+    """
+    seconds = 0.0
+    with open(path, "rb") as f, mmap.mmap(f.fileno(), 0, access=mmap.ACCESS_READ) as data:
+        pos = 0
+        if data[:3] == b"ID3" and len(data) >= 10:  # タグの中身（画像など）は数えない
+            pos = 10 + (data[6] << 21 | data[7] << 14 | data[8] << 7 | data[9])
+        while 0 <= pos <= len(data) - 4 and seconds <= limit:
+            b0, b1, b2 = data[pos : pos + 3]
+            version, layer = (b1 >> 3) & 3, (b1 >> 1) & 3
+            bitrate_index, rate_index = b2 >> 4, (b2 >> 2) & 3
+            if (
+                b0 != 0xFF
+                or b1 & 0xE0 != 0xE0
+                or version == 1
+                or layer != 1
+                or bitrate_index in (0, 15)
+                or rate_index == 3
+            ):
+                pos = data.find(b"\xff", pos + 1)  # 次の同期位置を探す
+                continue
+            rate = _MP3_SAMPLE_RATES[version][rate_index]
+            bitrate = (_MP3_BITRATES_V1 if version == 3 else _MP3_BITRATES_V2)[bitrate_index] * 1000
+            samples = 1152 if version == 3 else 576
+            seconds += samples / rate
+            pos += samples // 8 * bitrate // rate + ((b2 >> 1) & 1)
+    return seconds
+
+
+def _count_frames(soundfile,path: str, limit: float) -> int:
     """先頭から順に読んでフレーム数を数える。limit を超えた時点で打ち切る。"""
 
     class SequentialSoundFile(soundfile.SoundFile):
@@ -299,31 +363,45 @@ def audio_duration_seconds(path: str | os.PathLike[str], max_seconds: float | No
 
     WAV は wav_duration_seconds、FLAC/OGG などは soundfile を使う。ヘッダに長さがなければ
     順に読んで数え、max_seconds を超えた時点で打ち切って InputValidationError にする。
-    soundfile が使えない環境では None。読めなければ InputValidationError。
+    MP3 はヘッダの長さが推定値や不正な値のことがあるので、常に順に読んで数える。
+    soundfile が使えない環境では None（MP3 は InputValidationError）。読めなければ InputValidationError。
     """
-    if Path(path).suffix.lower() == ".wav":
+    suffix = Path(path).suffix.lower()
+    if suffix == ".wav":
         _reject_unfinished_wav(path)
         with contextlib.suppress(InputValidationError):
             return wav_duration_seconds(path)
     try:
         soundfile = importlib.import_module("soundfile")
-    except (ImportError, OSError):  # OSError: libsndfile が無い
+    except (ImportError, OSError) as e:  # OSError: libsndfile が無い
+        if suffix == ".mp3":  # 長さの上限を検査できないまま、処理を進めない
+            raise InputValidationError(_UNREADABLE_MP3_MSG.format(path=path, detail=e)) from None
         return None
     limit = float("inf") if max_seconds is None else max_seconds
     try:
         info = soundfile.info(str(path))
         frames, rate = info.frames, info.samplerate
         # 長さ不明のとき libsndfile はフレーム数に巨大な値（または0）を返す
-        counted = rate > 0 and not 0 < frames < 2**62
+        counted = rate > 0 and (suffix == ".mp3" or not 0 < frames < 2**62)
         if counted:
             frames = _count_frames(soundfile, str(path), limit * rate)
     except (RuntimeError, OSError, ValueError) as e:
+        if suffix == ".mp3":
+            raise InputValidationError(_UNREADABLE_MP3_MSG.format(path=path, detail=e)) from None
         raise InputValidationError(f"{_UNKNOWN_DURATION_MSG.format(path=path)} ({e})") from None
     if rate <= 0 or frames <= 0:
+        if suffix == ".mp3":
+            raise InputValidationError(_UNREADABLE_MP3_MSG.format(path=path, detail="音声がありません"))
         raise InputValidationError(_UNKNOWN_DURATION_MSG.format(path=path))
-    if counted and frames > limit * rate:  # 打ち切ったので正確な長さは分からない
+    seconds = frames / rate
+    if suffix == ".mp3":
+        try:
+            seconds = max(seconds, _mp3_frame_seconds(path, limit))
+        except (OSError, ValueError) as e:
+            raise InputValidationError(_UNREADABLE_MP3_MSG.format(path=path, detail=e)) from None
+    if counted and seconds > limit:  # 打ち切ったので正確な長さは分からない
         raise InputValidationError(f"音源が長すぎます（上限 {limit:g} 秒を超えています）。{_TOO_LONG_HINT}")
-    return frames / rate
+    return seconds
 
 
 def check_duration(seconds: float, max_seconds: float) -> None:
