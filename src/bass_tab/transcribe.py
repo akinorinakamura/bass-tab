@@ -1,8 +1,10 @@
 """音程検出（Basic Pitch のラッパー）。ベースのWAVからノート列を作る。"""
 from __future__ import annotations
 
+import contextlib
 import importlib
 import os
+import sys
 from bisect import bisect_right
 from collections.abc import Callable, Iterable
 from dataclasses import dataclass, replace
@@ -305,13 +307,15 @@ def transcribe(
             'Basic Pitch が見つかりません。`pip install ".[basic-pitch]"` でインストールしてください（Python 3.11 を推奨）。'
         ) from None
     try:
-        _, _, note_events = inference.predict(
-            str(src),
-            onset_threshold=BASS_ONSET_THRESHOLD,
-            frame_threshold=BASS_FRAME_THRESHOLD,
-            minimum_frequency=BASS_MIN_FREQUENCY * freq_scale,
-            maximum_frequency=BASS_MAX_FREQUENCY * freq_scale,
-        )
+        # Basic Pitch は進捗を print するので、TABの標準出力に混ざらないようにする
+        with contextlib.redirect_stdout(sys.stderr):
+            _, _, note_events = inference.predict(
+                str(src),
+                onset_threshold=BASS_ONSET_THRESHOLD,
+                frame_threshold=BASS_FRAME_THRESHOLD,
+                minimum_frequency=BASS_MIN_FREQUENCY * freq_scale,
+                maximum_frequency=BASS_MAX_FREQUENCY * freq_scale,
+            )
     except Exception as e:
         raise TranscriptionError(f"Basic Pitch が失敗しました: {e}") from e
 
