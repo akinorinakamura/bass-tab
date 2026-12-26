@@ -27,6 +27,17 @@ GATE_PERCENTILE = 95.0  # 「ベースが鳴っているときの音量」とみ
 GATE_RATIO = 0.1  # 基準音量のこの割合未満のフレームは「ベースなし」
 SMOOTH_WINDOW = 3  # 音高の中央値フィルタの窓幅（フレーム。約35ms）
 MAX_FILL_GAP = 3  # 前後が同じ音程のとき、埋める無声の隙間の最大フレーム数
+ONSET_RISE_RATIO = 1.15  # 同じ音程を区切るには、オンセット後の最大音量が直前の最小値のこの倍以上必要
+ONSET_BEFORE_FRAMES = 4  # 直前の音量（最小値）を見るフレーム数（約46ms）
+ONSET_AFTER_FRAMES = 10  # 直後の音量（最大値）を見るフレーム数（約116ms）
+# 短い窓の音量が、前後の同位相のこの割合未満なら短いミュートとみなす。下げると浅いミュートの連打がつながる。
+# 合成音での限界: ミュートが3ms以下や、残る振幅が大きい（特に0.7以上）弾き直しは、つながることがある。
+MUTE_DIP_RATIO = 0.8
+MUTE_WINDOW_SECONDS = 0.004  # 短いミュートを探す窓
+MUTE_COMPARE_SECONDS = 0.04  # 比較先はこの時間以上離れた、基音の周期の整数倍の位置
+MUTE_LAG_SLACK_SECONDS = 0.001  # 周期の推定誤差の許容幅
+MUTE_SEARCH_SECONDS = (0.05, 0.1)  # オンセットの（前, 後）のミュートを探す範囲
+MUTE_F0_FRAMES = 10  # ミュートを探すときの基音は、オンセットの前後このフレーム数の中央値
 TUNING_MIN_FRAMES = 10  # これ未満の有声フレームでは補正しない
 TUNING_MIN_CONSISTENCY = 0.5  # ずれの揃い具合（0〜1）がこれ未満なら補正しない
 TUNING_WARN_CENTS = 20.0  # |補正量| がこれ以上なら警告する
@@ -144,6 +155,77 @@ def smooth_midis(
     return out
 
 
+def rising_onsets(
+    onset_frames: Sequence[int], rms: Sequence[float], ratio: float = ONSET_RISE_RATIO
+) -> list[int]:
+    """音量がはっきり上がるオンセットだけを残す（純粋関数）。
+
+    直前（オンセットのフレームを含む）の最小 RMS に対し、直後の最大 RMS が ``ratio`` 倍以上なら残す。
+    伸ばした音の途中の誤検出を除くためのもので、音程の変化や無音での区切りには影響しない。
+    """
+    kept = []
+    for f in onset_frames:
+        if not 0 <= f < len(rms):
+            continue
+        before = min(rms[max(0, f - ONSET_BEFORE_FRAMES) : f + 1])
+        after = max(rms[f : f + ONSET_AFTER_FRAMES + 1])
+        if after >= before * ratio:
+            kept.append(f)
+    return kept
+
+
+def has_short_mute(y, sr: int, center: int, f0: float) -> bool:
+    """``center``（サンプル位置）の近くに、数ms以上の短いミュートがあるか（純粋関数）。
+
+    ``MUTE_WINDOW_SECONDS`` の窓の音量を、基音 ``f0`` の周期の整数倍だけ前後に離れた窓と比べる。
+    同じ位相どうしを比べるので、低音の周期による波打ちの影響を受けにくい。
+    前後の両方より大きく下がる所だけを数えるため、雑音が一時的に乗っただけでは当てはまらない。
+    """
+    import numpy as np
+
+    if not (math.isfinite(f0) and f0 > 0):
+        return False
+    period = sr / f0
+    lag = round(math.ceil(MUTE_COMPARE_SECONDS * sr / period) * period)
+    width = max(1, round(MUTE_WINDOW_SECONDS * sr))
+    slack = round(MUTE_LAG_SLACK_SECONDS * sr)
+    lo = max(0, center - round(MUTE_SEARCH_SECONDS[0] * sr))
+    hi = min(len(y), center + round(MUTE_SEARCH_SECONDS[1] * sr))
+    base = max(0, lo - lag - slack)
+    part = np.asarray(y[base : min(len(y), hi + lag + slack + width)], dtype=np.float64)
+    if len(part) < width:
+        return False
+    total = np.concatenate([[0.0], np.cumsum(part**2)])
+    power = total[width:] - total[:-width]  # 各位置から始まる窓のエネルギー
+    starts = np.arange(lo - base, min(hi - base, len(power)))
+    starts = starts[(starts - lag - slack >= 0) & (starts + lag + slack < len(power))]
+    if not len(starts):
+        return False
+    shifts = range(-slack, slack + 1)
+    before = np.min([power[starts - lag + s] for s in shifts], axis=0)
+    after = np.min([power[starts + lag + s] for s in shifts], axis=0)
+    return bool(np.any(power[starts] < np.minimum(before, after) * MUTE_DIP_RATIO**2))
+
+
+def split_onsets(
+    onset_frames: Sequence[int], rms: Sequence[float], y, sr: int, f0: Sequence[float]
+) -> list[int]:
+    """同じ音程の区切りに使うオンセットを選ぶ（純粋関数）。
+
+    音量が上がるか、近くに短いミュートがあるオンセットを残す。
+    ``f0`` はフレームごとの基音（Hz）で、音がないフレームは NaN。
+    """
+    split = set(rising_onsets(onset_frames, rms))
+    for f in onset_frames:
+        if f in split:
+            continue
+        around = f0[max(0, f - MUTE_F0_FRAMES) : f + MUTE_F0_FRAMES + 1]
+        near = sorted(float(v) for v in around if math.isfinite(v))
+        if near and has_short_mute(y, sr, f * HOP_LENGTH, near[len(near) // 2]):
+            split.add(f)
+    return sorted(split)
+
+
 def segment_notes(
     midis: Sequence[int | None],
     onset_frames: Sequence[int],
@@ -259,9 +341,11 @@ def detect_notes(
     onset_frames = librosa.onset.onset_detect(y=y, sr=sr, hop_length=HOP_LENGTH, backtrack=True)
     onsets = [int(f) for f in np.atleast_1d(onset_frames)]
     confidences = None if voiced_prob is None else [float(voiced_prob[i]) for i in range(n)]
+    volumes = [float(v) for v in rms[:n]]
+    split = split_onsets(onsets, volumes, y, sr, [float(f0[i]) if usable[i] else math.nan for i in range(n)])
+    # 隙間埋めには全オンセットを使う（無音を挟む箇所の区切りを変えないため）
     return segment_notes(
-        smooth_midis(midis, onset_frames=onsets), onsets, HOP_LENGTH / sr, min_duration, confidences,
-        [float(v) for v in rms[:n]],
+        smooth_midis(midis, onset_frames=onsets), split, HOP_LENGTH / sr, min_duration, confidences, volumes
     )
 
 
