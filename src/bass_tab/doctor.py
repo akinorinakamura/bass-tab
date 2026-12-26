@@ -9,7 +9,8 @@ from dataclasses import dataclass
 from typing import Callable
 
 MIN_PYTHON = (3, 11)  # pyproject.toml の requires-python と合わせる
-INSTALL_HINT = "pip install .[ml]"
+INSTALL_HINT = 'pip install ".[ml]"'
+BASIC_PITCH_HINT = 'pip install ".[basic-pitch]"（Python 3.11 を推奨）'
 
 
 @dataclass(frozen=True)
@@ -19,17 +20,23 @@ class Dependency:
     target: str  # import 名 または コマンド名
     required: bool
     purpose: str
-    package: str | None = None  # pyproject の ml extra にある配布名（extra 外なら None）
+    package: str | None = None  # pyproject の extra にある配布名（extra 外なら None）
     hint: str = INSTALL_HINT
 
 
-# 依存の一覧はここだけに置く（pyproject.toml の ml extra と一致することをテストで確認する）
+# 依存の一覧はここだけに置く（pyproject.toml の ml・basic-pitch extra と一致することをテストで確認する）
 DEPENDENCIES: tuple[Dependency, ...] = (
     Dependency("numpy", "module", "numpy", True, "数値計算", package="numpy"),
     Dependency("librosa", "module", "librosa", True, "BPM検出・音程検出（pYIN）", package="librosa"),
     Dependency("demucs", "module", "demucs", False, "ベースの音源分離（--no-separate なら不要）", package="demucs"),
     Dependency(
-        "basic-pitch", "module", "basic_pitch", False, "音程検出（--engine basic-pitch のとき）", package="basic-pitch"
+        "basic-pitch",
+        "module",
+        "basic_pitch",
+        False,
+        "音程検出（--engine basic-pitch のとき）",
+        package="basic-pitch",
+        hint=BASIC_PITCH_HINT,
     ),
     Dependency("pretty_midi", "module", "pretty_midi", False, "MIDI出力", package="pretty_midi"),
     Dependency(

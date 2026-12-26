@@ -125,7 +125,7 @@ def test_transcribe_transpose_with_fold_octave(tmp_path, monkeypatch):
 
 def test_transcribe_not_installed(tmp_path, monkeypatch):
     monkeypatch.setitem(sys.modules, "basic_pitch.inference", None)
-    with pytest.raises(BasicPitchNotInstalledError, match="pip install"):
+    with pytest.raises(BasicPitchNotInstalledError, match=r'pip install "\.\[basic-pitch\]"'):
         _bp_transcribe(_make_wav(tmp_path / "bass.wav"))
 
 

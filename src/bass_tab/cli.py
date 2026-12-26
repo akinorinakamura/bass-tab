@@ -15,19 +15,22 @@ from .audio_load import clear_cache as clear_audio_cache
 from .activity import drop_notes_in_silence, find_silent_regions, measure_rms
 from .audio_input import (
     DEBUG_FILE_NAMES,
+    DEFAULT_MAX_DURATION_SEC,
     DEFAULT_MAX_SIZE_BYTES,
     InputValidationError,
+    audio_duration_seconds,
+    check_duration,
     low_volume_warning,
     trimmed_wav,
     validate_audio_path,
     validate_debug_dir,
     validate_notes_path,
     validate_output_path,
-    wav_duration_seconds,
     write_output_atomic,
 )
 from .config import ConfigError, load_settings
 from .debug_output import (
+    MAX_NOTE_TIME_SEC,
     find_reusable_stem,
     format_summary,
     make_stem_meta,
@@ -67,7 +70,7 @@ from .quality import (
     format_quality_warning,
 )
 from .separate import SeparationError, separated_bass
-from .tempo import MAX_BPM, MIN_BPM, check_tempo, detect_tempo, format_tempo_warning, is_valid_bpm
+from .tempo import MAX_BPM, MIN_BPM, apply_first_beat, check_tempo, detect_tempo, estimate_downbeat, format_tempo_warning, is_valid_bpm
 from .transcribe import (
     DEFAULT_ENGINE,
     DEFAULT_MIN_DURATION,
@@ -132,6 +135,10 @@ VERIFY_DETAILS = {
     PROBLEM_SHIFT: "大きなポジション移動（約 {amount} フレット）",
 }
 
+WARNING_UNKNOWN_DURATION = (
+    "警告: 音源の長さを調べられないため、再生時間の上限は検査していません（soundfile が必要です）"
+)
+
 WARNING_NO_NOTES = (
     "警告: ノートが1つも見つかりませんでした。空のTAB譜を出力します。"
     "無音・音域外の音源、またはベースの分離に失敗した可能性があります"
@@ -181,6 +188,14 @@ def _non_negative_finite_float(text: str) -> float:
         raise argparse.ArgumentTypeError(f"数値で指定してください: {text!r}") from None
     if not math.isfinite(value) or value < 0:
         raise argparse.ArgumentTypeError(f"0 以上の有限の数（秒）で指定してください: {text!r}")
+    return value
+
+
+def _first_beat_float(text: str) -> float:
+    """argparse の type 用。0 以上、ノートの時刻の上限以下の秒数だけを受け付ける。"""
+    value = _non_negative_finite_float(text)
+    if value > MAX_NOTE_TIME_SEC:
+        raise argparse.ArgumentTypeError(f"{MAX_NOTE_TIME_SEC} 秒以下で指定してください: {text!r}")
     return value
 
 
@@ -279,6 +294,7 @@ def format_hard_passages(
     grid: int = DEFAULT_GRID,
     all_starts: list[float] | None = None,
     trimmed_bars: int = 0,
+    beat_origin: int = 0,
 ) -> str:
     """弾きにくい箇所の警告文を作る。該当なしなら空文字。小節番号は TAB 本体と同じ量子化で求める。
 
@@ -290,7 +306,15 @@ def format_hard_passages(
         set(
             n - trimmed_bars
             for n in note_bar_numbers(
-                [p.start for p in passages], bpm, beats_per_bar, beat_unit, offset, beat_times, grid, all_starts
+                [p.start for p in passages],
+                bpm,
+                beats_per_bar,
+                beat_unit,
+                offset,
+                beat_times,
+                grid,
+                all_starts,
+                beat_origin,
             )
         )
     )
@@ -455,6 +479,9 @@ class PipelineConfig:
     grid: int = DEFAULT_GRID
     width: int = DEFAULT_WIDTH
     bpm: float | None = None  # None = 自動検出
+    first_beat: float | None = None  # 1小節目の頭の時刻（秒）。None = 指定なし
+    offset: float = 0.0  # bpm を指定するときの起点（秒）。ノートJSONの保存値
+    beat_times: tuple[float, ...] = ()  # bpm を指定するときのビート列。ノートJSONの保存値
     engine: str = DEFAULT_ENGINE
     min_confidence: float = 0.0
     min_velocity_ratio: float | None = None  # None = 音量では除かない
@@ -464,14 +491,18 @@ class PipelineConfig:
     max_span: int | None = None  # None = 同時発音の幅を制限しない
     transpose: int = 0
     fold_octave: bool = False
+    octave_fix: bool = True  # False のとき、孤立音のオクターブ補正をしない（ノート入力では常にしない）
     no_separate: bool = False
     trim: bool = False  # True のとき、最初のノートより前の空小節をTABから除く
     collapse_rests: bool = True  # False のとき、続く空小節もまとめず全小節をTABに出す
     mono: bool = False  # True のとき、重なるノートを後続の開始で切り詰める
     reuse_stem: bool = False  # --debug-dir の保存済みベース音源を、元の音源が同じときだけ再利用する
     max_size: int = DEFAULT_MAX_SIZE_BYTES
+    max_duration: float = DEFAULT_MAX_DURATION_SEC  # 再生時間の上限（秒）。区間指定時は切り出し後の長さ
     midi_output: bool = False  # True のとき、TAB の代わりに MIDI バイト列を作る
     quiet: bool = False
+    timestamps: bool = False  # True のとき、テキストTABの各段に時刻を付ける
+    start_sec: float = 0.0  # 区間の切り出し位置（秒）。時刻表示を元の音源の時刻にするために使う
 
 
 @dataclass
@@ -492,6 +523,7 @@ class PipelineResult:
     trimmed_bars: int = 0  # --trim で除いた先頭の空小節の数
     overlap_trimmed: int = 0  # --mono で切り詰めたノートの数
     quiet_removed_count: int = 0  # --min-velocity-ratio で除いたノートの数
+    beat_origin: int = 0  # 1小節目の頭にしたビートの番号（--first-beat の指定、または推定）
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -534,10 +566,24 @@ def build_parser() -> argparse.ArgumentParser:
         help=f"BPMを手動で指定（{MIN_BPM:g}〜{MAX_BPM:g}）。省略時は自動検出。倍・半分に検出されたときはこれで直す",
     )
     parser.add_argument(
+        "--first-beat",
+        type=_first_beat_float,
+        metavar="SEC",
+        help="1小節目の1拍目の時刻（秒）。小節線がずれるときに指定する。--start を指定したときは"
+        "その位置を 0 とした時刻。BPM自動検出のときは、指定値に最も近い検出拍を1小節目の頭にする",
+    )
+    parser.add_argument(
         "--max-size-mb",
         type=_max_size_mb,
         default=DEFAULT_MAX_SIZE_BYTES / (1024 * 1024),
         help="入力ファイルのサイズ上限（MB、既定: %(default)s）",
+    )
+    parser.add_argument(
+        "--max-duration-min",
+        type=_positive_finite_float,
+        default=DEFAULT_MAX_DURATION_SEC / 60,
+        metavar="MIN",
+        help="音源の再生時間の上限（分、既定: %(default)g）。--start / --end を指定したときは切り出し後の長さで判定する",
     )
     parser.add_argument(
         "--engine",
@@ -623,10 +669,16 @@ def build_parser() -> argparse.ArgumentParser:
         help="弾ける音域の外の音を1オクターブずつ動かして収める（低すぎる音は上げ、高すぎる音は下げる。既定: オフ）",
     )
     parser.add_argument(
+        "--no-octave-fix",
+        action="store_true",
+        help="前後から1オクターブずれた孤立音を自動で直す補正を無効にする（--from-notes では常に補正しない）",
+    )
+    parser.add_argument(
         "--start",
         type=_non_negative_finite_float,
         metavar="SEC",
-        help="処理を始める位置（秒）。省略時は曲の先頭。TABの時刻は、この位置を 0 として数える",
+        help="処理を始める位置（秒）。省略時は曲の先頭。警告などの秒数は、この位置を 0 として数える"
+        "（--timestamps の時刻は元の音源の時刻）",
     )
     parser.add_argument(
         "--end",
@@ -644,6 +696,11 @@ def build_parser() -> argparse.ArgumentParser:
         "--no-collapse-rests",
         action="store_true",
         help="2小節以上続く空小節を「(N小節休み)」の1行にまとめず、全小節を表示する（テキストTABのみ）",
+    )
+    parser.add_argument(
+        "--timestamps",
+        action="store_true",
+        help="テキストTABの各段の上に、その段の先頭小節の時刻（m:ss）を表示する。--start を指定したときは元の音源の時刻",
     )
     parser.add_argument(
         "--mono",
@@ -785,12 +842,18 @@ def _build_config(args) -> PipelineConfig:
     except ValueError as e:
         raise _fail(f"--time-signature が不正です: {e}") from None
     tuning = _resolve_tuning(args)
+    offset = 0.0
+    beat_times: tuple[float, ...] = ()
     if doc is not None:
+        offset, beat_times = doc.offset, doc.beats
         # CLI・設定ファイルで明示された値を優先し、省略された項目だけJSONの値を使う
         if args.bpm is None:
             args.bpm = doc.bpm
         elif args.bpm != doc.bpm:
             _warn_notes_mismatch("--bpm", f"{args.bpm:g}", f"{doc.bpm:g}")
+            if beat_times:
+                print("警告: BPMが異なるため、ノートJSONの beats は使わず、offset だけを使います", file=sys.stderr)
+                beat_times = ()
         if (beats_per_bar, beat_unit) != (doc.beats_per_bar, doc.beat_unit):
             _warn_notes_mismatch(
                 "拍子", f"{beats_per_bar}/{beat_unit}", f"{doc.beats_per_bar}/{doc.beat_unit}"
@@ -811,6 +874,9 @@ def _build_config(args) -> PipelineConfig:
         grid=args.grid,
         width=args.width,
         bpm=args.bpm,
+        first_beat=args.first_beat,
+        offset=offset,
+        beat_times=beat_times,
         engine=args.engine,
         min_confidence=args.min_confidence,
         min_velocity_ratio=args.min_velocity_ratio,
@@ -820,14 +886,18 @@ def _build_config(args) -> PipelineConfig:
         max_span=args.max_span,
         transpose=args.transpose,
         fold_octave=args.fold_octave,
+        octave_fix=not args.no_octave_fix,
         no_separate=args.no_separate,
         trim=args.trim,
         collapse_rests=not args.no_collapse_rests,
         mono=args.mono,
         reuse_stem=args.reuse_stem,
         max_size=int(args.max_size_mb * 1024 * 1024),
+        max_duration=args.max_duration_min * 60,
         midi_output=bool(args.output) and Path(args.output).suffix.lower() in (".mid", ".midi"),
         quiet=args.quiet,
+        timestamps=args.timestamps,
+        start_sec=args.start or 0.0,
     )
 
 
@@ -866,11 +936,12 @@ def _validate_inputs(args, config: PipelineConfig, stack: contextlib.ExitStack) 
             debug_dir = validate_debug_dir(
                 args.debug_dir, input_path=input_path, force=args.force or args.reuse_stem
             )
-        if output_path is not None and debug_dir is not None:
-            if output_path.parent == debug_dir and output_path.name in DEBUG_FILE_NAMES:
-                raise InputValidationError(
-                    f"出力先がデバッグ用ファイルと同じパスです: {output_path}（別のファイル名にしてください）"
-                )
+        if debug_dir is not None:
+            for label, path in (("出力先", output_path), ("--preview の出力先", preview_path)):
+                if path is not None and path.parent == debug_dir and path.name in DEBUG_FILE_NAMES:
+                    raise InputValidationError(
+                        f"{label}がデバッグ用ファイルと同じパスです: {path}（別のファイル名にしてください）"
+                    )
     except InputValidationError as e:
         raise _fail(str(e), EXIT_OUTPUT_DEST) from None
     if args.bpm is not None and not is_valid_bpm(args.bpm):
@@ -891,6 +962,15 @@ def _validate_inputs(args, config: PipelineConfig, stack: contextlib.ExitStack) 
             work_input = str(stack.enter_context(trimmed_wav(input_path, args.start, args.end)))
         except InputValidationError as e:
             raise _fail(f"--start / --end が不正です: {e}") from None
+    if notes_from_csv is None:  # 分離などの重い処理の前に、再生時間を検査する
+        try:
+            duration = audio_duration_seconds(work_input, config.max_duration)
+            if duration is None:
+                print(WARNING_UNKNOWN_DURATION, file=sys.stderr)
+            else:
+                check_duration(duration, config.max_duration)
+        except InputValidationError as e:
+            raise _fail(str(e), EXIT_INPUT_FILE) from None
     stem_meta = None
     if debug_dir is not None and notes_from_csv is None:
         try:
@@ -962,7 +1042,12 @@ def run_pipeline(
 
     effective_tuning = tuning if tuning is not None else STANDARD_TUNING
     effective_max_fret = config.max_fret if config.max_fret is not None else DEFAULT_MAX_FRET
-    notes, octave_jump_fixed = fix_isolated_octave_jumps(notes, tuning=effective_tuning, max_fret=effective_max_fret)
+    octave_jump_fixed = 0
+    # ノート入力は手直し済み（または補正済み）なので、書かれた音高をそのまま使う
+    if config.octave_fix and notes_from_csv is None:
+        notes, octave_jump_fixed = fix_isolated_octave_jumps(
+            notes, tuning=effective_tuning, max_fret=effective_max_fret
+        )
 
     if config.transpose:
         notes, transposed_out = transpose_notes(
@@ -982,8 +1067,8 @@ def run_pipeline(
 
     try:
         bpm = config.bpm
-        offset = 0.0
-        beats: list[float] = []
+        offset = config.offset
+        beats: list[float] = list(config.beat_times)
         if bpm is None:
             progress(PROGRESS_TEMPO_START)
             tempo_started = _clock()
@@ -997,6 +1082,24 @@ def run_pipeline(
                     print(tempo_message, file=sys.stderr)
             timings[STAGE_TEMPO] = _clock() - tempo_started
             progress(PROGRESS_TEMPO_DONE)
+        beat_origin = 0
+        if config.first_beat is not None:
+            offset, beat_origin = apply_first_beat(config.first_beat, beats)
+        elif config.bpm is None and config.beat_unit == 4 and beats:
+            # BPM自動検出のときだけ、小節の頭にする拍をノート列から推定する
+            beat_origin = estimate_downbeat(notes, beats, config.beats_per_bar)
+            offset = beats[beat_origin]
+            if beat_origin:
+                # 小節線が変わるので、--quiet でも知らせる
+                base = "（--start の位置を0秒とした時刻）" if config.start_sec else ""
+                print(
+                    f"お知らせ: ベース音から推定して、{offset:.2f}秒{base}の拍を小節の頭にしました。"
+                    f"ずれる場合は --first-beat で指定してください（最初の拍にするなら --first-beat {beats[0]:.2f}）",
+                    file=sys.stderr,
+                )
+        elif beats:
+            # 保存値の offset が指すビートを小節頭にする（--first-beat で作った出力を再現する）
+            offset, beat_origin = apply_first_beat(offset, beats)
         progress(PROGRESS_FINGERING_START)
         fingering_started = _clock()
         export_kwargs = {}
@@ -1014,6 +1117,7 @@ def run_pipeline(
                 offset,
                 beats,
                 config.grid,
+                beat_origin,
             )
         output = to_text_tab(
             result.assignments,
@@ -1021,6 +1125,7 @@ def run_pipeline(
             bpm=bpm,
             offset=offset,
             beat_times=beats,
+            beat_origin=beat_origin,
             beats_per_bar=config.beats_per_bar,
             beat_unit=config.beat_unit,
             bpm_auto=config.bpm is None,
@@ -1030,6 +1135,8 @@ def run_pipeline(
             max_width=config.width,
             trim_bars=trimmed_bars,
             collapse_rests=config.collapse_rests,
+            timestamps=config.timestamps,
+            time_origin=config.start_sec,
             **export_kwargs,
         )
         if config.midi_output:
@@ -1059,6 +1166,7 @@ def run_pipeline(
                 beats_per_bar=config.beats_per_bar,
                 beat_unit=config.beat_unit,
                 tuning=effective_tuning,
+                beats=beats,
             )
         except OSError as e:
             raise _fail(f"デバッグ用ファイルを書き込めません: {e}", EXIT_OUTPUT_DEST) from None
@@ -1080,6 +1188,7 @@ def run_pipeline(
         trimmed_bars=trimmed_bars,
         overlap_trimmed=overlap_trimmed,
         quiet_removed_count=quiet_removed_count,
+        beat_origin=beat_origin,
     )
 
 
@@ -1123,6 +1232,7 @@ def _report(res: PipelineResult, config: PipelineConfig) -> None:
         config.grid,
         [a.note.start for a in assignments],
         res.trimmed_bars,
+        res.beat_origin,
     )
     if hard_message:
         print(hard_message, file=sys.stderr)  # 警告なので quiet でも出す
@@ -1172,16 +1282,16 @@ def _format_minutes(seconds: float) -> str:
 
 
 def format_dry_run(inputs: _Inputs, args, config: PipelineConfig) -> str:
-    """--dry-run の要約文を作る。重い処理は行わない（長さは入力WAVのヘッダから読むだけ）。"""
+    """--dry-run の要約文を作る。重い処理は行わない（長さは入力のヘッダから読むだけ）。"""
     lines = ["[dry-run] 検証に成功しました。処理は実行しません"]
     lines.append(f"  入力: {inputs.input_path}")
     duration = None
     if inputs.notes_from_csv is None:
-        try:
-            duration = wav_duration_seconds(inputs.work_input)
+        duration = audio_duration_seconds(inputs.work_input, config.max_duration)  # 検証済みなので例外は出ない
+        if duration is None:
+            lines.append("  長さ: 不明（soundfile が無いため、調べられません）")
+        else:
             lines.append(f"  長さ: {duration:.1f} 秒")
-        except InputValidationError:
-            lines.append("  長さ: 不明（WAV以外は、実行前に長さを調べられません）")
     else:
         lines.append(f"  ノート数: {len(inputs.notes_from_csv)}")
     if inputs.output_path is not None:
@@ -1281,11 +1391,18 @@ def _plan_batch(args, config: PipelineConfig | None = None) -> list[tuple[str, P
         plan.append((item, out_dir / name))
     # 重い処理を始める前に、全曲の入力と出力先をまとめて検証する
     max_size = config.max_size if config is not None else DEFAULT_MAX_SIZE_BYTES
+    max_duration = config.max_duration if config is not None else DEFAULT_MAX_DURATION_SEC
     problems: list[str] = []
     code = EXIT_OUTPUT_DEST
     for item, out_path in plan:
         try:
             input_path = validate_audio_path(item, max_size_bytes=max_size)
+            duration = audio_duration_seconds(input_path, max_duration)
+            if duration is not None:
+                if input_path.suffix.lower() == ".wav":  # 区間指定があれば、切り出し後の長さで判定する
+                    end = duration if args.end is None else min(args.end, duration)
+                    duration = end - max(args.start or 0.0, 0.0)  # 負の開始位置は、1曲ごとの検証で弾く
+                check_duration(duration, max_duration)
         except InputValidationError as e:
             problems.append(f"{item}: {e}")
             code = EXIT_INPUT_FILE

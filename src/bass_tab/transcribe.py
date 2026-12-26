@@ -298,7 +298,7 @@ def transcribe(
         inference = importlib.import_module("basic_pitch.inference")
     except ImportError:
         raise BasicPitchNotInstalledError(
-            "Basic Pitch が見つかりません。`pip install bass-tab[ml]` でインストールしてください。"
+            'Basic Pitch が見つかりません。`pip install ".[basic-pitch]"` でインストールしてください（Python 3.11 を推奨）。'
         ) from None
     try:
         _, _, note_events = inference.predict(

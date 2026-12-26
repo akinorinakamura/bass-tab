@@ -1,5 +1,7 @@
 import math
 import struct
+import sys
+import types
 import wave
 from pathlib import Path
 
@@ -87,7 +89,10 @@ def test_no_notes_warns_on_stderr_but_exits_0(wav, tmp_path, tmp_root, mocks, mo
 
 
 @pytest.mark.parametrize("name,magic", [("song.flac", b"fLaC"), ("song.ogg", b"OggS")])
-def test_flac_ogg_input_gives_same_tab_as_wav(wav, tmp_path, tmp_root, mocks, name, magic):
+def test_flac_ogg_input_gives_same_tab_as_wav(wav, tmp_path, tmp_root, mocks, monkeypatch, name, magic):
+    # 長さは偽の soundfile で返す（合成ファイルはヘッダーしか持たないため）
+    info = types.SimpleNamespace(frames=8000, samplerate=8000)
+    monkeypatch.setitem(sys.modules, "soundfile", types.SimpleNamespace(info=lambda p: info))
     src = tmp_path / name
     src.write_bytes(magic + b"\x00" * 64)  # 重いモデルはモック。検証を通るヘッダーだけ持つ合成ファイル
     out_wav = tmp_path / "wav.txt"

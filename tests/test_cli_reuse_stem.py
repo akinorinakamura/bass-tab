@@ -166,6 +166,32 @@ def test_no_separate_run_does_not_leave_reusable_meta(wav, tmp_path, tmp_root, m
     assert mocks["separate"] == 2  # 再利用されず分離し直した
 
 
+@pytest.mark.parametrize("name", ["bass.wav", "stem_meta.json", "notes_clean.json"])
+@pytest.mark.parametrize("force", [[], ["--force"]])
+def test_preview_on_debug_file_is_rejected_before_separation(wav, tmp_path, tmp_root, mocks, capsys, name, force):
+    d = tmp_path / "dbg"
+    assert cli.main([str(wav), "--debug-dir", str(d)]) == 0
+    before = {n: (d / n).read_bytes() for n in ("bass.wav", "stem_meta.json")}
+    capsys.readouterr()
+    args = [str(wav), "--debug-dir", str(d), "--reuse-stem", "--preview", str(d / name), *force]
+    assert cli.main(args) == cli.EXIT_OUTPUT_DEST
+    assert mocks["separate"] == 1
+    assert len(mocks["transcribed"]) == 1
+    assert {n: (d / n).read_bytes() for n in before} == before
+    # --force がないときは、先に「既にファイルがあります」の検査で止まる
+    assert ("デバッグ用ファイル" if force else "既にファイル") in capsys.readouterr().err
+
+
+def test_preview_on_not_yet_created_debug_file_is_rejected(wav, tmp_path, tmp_root, mocks, capsys):
+    d = tmp_path / "dbg"
+    d.mkdir()
+    args = [str(wav), "--debug-dir", str(d), "--preview", str(d / "bass.wav")]
+    assert cli.main(args) == cli.EXIT_OUTPUT_DEST
+    assert mocks["separate"] == 0
+    assert list(d.iterdir()) == []
+    assert "デバッグ用ファイル" in capsys.readouterr().err
+
+
 def test_summary_mentions_skip_only_when_reused():
     base = dict(note_count=1, unplayable_count=0, bpm=100.0, bpm_auto=True)
     assert "分離をスキップ" in format_summary(**base, stem_reused=True)
