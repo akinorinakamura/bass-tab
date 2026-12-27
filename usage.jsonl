@@ -640,3 +640,4 @@
 {"kind": "merge", "pr": 301, "title": "[agent] #298 [指摘] 移調時に孤立音補正の音域がずれる", "run": "https://github.com/akinorinakamura/bass-tab/actions/runs/52126223278", "ts": "2026-12-27T14:58:54Z"}
 {"kind": "usage", "role": "developer", "cost": 0.11511309999999998, "tokens": 22000, "turns": 8, "ok": true, "limit_hit": false, "subtype": "success", "ref": "issue#298", "run": "https://github.com/akinorinakamura/bass-tab/actions/runs/52126223278", "ts": "2026-12-27T14:59:34Z"}
 {"kind": "usage", "role": "proposer", "cost": 0.538665, "tokens": 109610, "turns": 15, "ok": true, "limit_hit": false, "subtype": "success", "ref": "propose", "run": "https://github.com/akinorinakamura/bass-tab/actions/runs/52126634782", "ts": "2026-12-27T15:01:20Z"}
+{"kind": "auto_approve", "issue": 302, "run": "https://github.com/akinorinakamura/bass-tab/actions/runs/52126634782", "ts": "2026-12-27T15:01:25Z"}
