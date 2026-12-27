@@ -559,6 +559,30 @@ def test_save_bass_wav_oserror_is_output_failed(wav, tmp_path, tmp_root, debug_m
     assert "デバッグ用ファイルを書き込めません" in capsys.readouterr().err
 
 
+@pytest.mark.parametrize("target", ["file", "midi_file", "stdout"])
+def test_write_debug_files_oserror_still_outputs_result(
+    wav, tmp_path, tmp_root, debug_mocks, monkeypatch, capsys, target
+):
+    def boom(*a, **kw):
+        raise OSError("disk full")
+
+    monkeypatch.setattr(cli, "write_debug_files", boom)
+    argv = [str(wav), "--debug-dir", str(tmp_path / "dbg")]
+    out = tmp_path / ("o.mid" if target == "midi_file" else "o.txt")
+    if target != "stdout":
+        argv += ["-o", str(out)]
+    assert cli.main(argv) == cli.EXIT_OUTPUT_DEST
+    captured = capsys.readouterr()
+    if target == "stdout":
+        assert "|" in captured.out
+    elif target == "midi_file":
+        assert out.read_bytes().startswith(b"MThd")
+    else:
+        assert "|" in out.read_text(encoding="utf-8")
+    assert "エラー: デバッグ用ファイルを書き込めません" in captured.err
+    assert "disk full" in captured.err
+
+
 @pytest.mark.parametrize("with_debug", [False, True])
 def test_transcribe_oserror_same_result_regardless_of_debug_dir(
     wav, tmp_path, tmp_root, debug_mocks, monkeypatch, capsys, with_debug

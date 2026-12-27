@@ -526,6 +526,7 @@ class PipelineResult:
     overlap_trimmed: int = 0  # --mono で切り詰めたノートの数
     quiet_removed_count: int = 0  # --min-velocity-ratio で除いたノートの数
     beat_origin: int = 0  # 1小節目の頭にしたビートの番号（--first-beat の指定、または推定）
+    debug_error: OSError | None = None  # デバッグ用ファイルの書き込み失敗。出力は続け、呼び出し側が知らせる
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -1166,7 +1167,9 @@ def run_pipeline(
     except Exception as e:
         raise _fail(f"TAB譜の作成に失敗しました: {e}", EXIT_UNEXPECTED) from None
 
+    debug_error = None
     if debug_dir is not None:
+        # デバッグ用ファイルは補助の出力なので、失敗しても TAB を失わないように結果へ記録して続ける
         try:
             write_debug_files(
                 debug_dir,
@@ -1187,7 +1190,7 @@ def run_pipeline(
                 trimmed_bars=trimmed_bars,
             )
         except OSError as e:
-            raise _fail(f"デバッグ用ファイルを書き込めません: {e}", EXIT_OUTPUT_DEST) from None
+            debug_error = e
 
     return PipelineResult(
         output=output,
@@ -1207,6 +1210,7 @@ def run_pipeline(
         overlap_trimmed=overlap_trimmed,
         quiet_removed_count=quiet_removed_count,
         beat_origin=beat_origin,
+        debug_error=debug_error,
     )
 
 
@@ -1370,6 +1374,10 @@ def _process_one(args, config: PipelineConfig, stack: contextlib.ExitStack) -> N
     res = run_pipeline(inputs.work_input, inputs.notes_from_csv, config, inputs.debug_dir, inputs.stem_meta)
     progress(PROGRESS_OUTPUT_START)
     _write_output(res.output, inputs, args)
+    kind = "MIDI" if config.midi_output else "TAB譜"
+    if res.debug_error is not None:
+        # 後の確認用WAVで打ち切られても伝わるように、ここで表示する（終了コードは最後に返す）
+        print(f"エラー: デバッグ用ファイルを書き込めません（{kind}は出力済みです）: {res.debug_error}", file=sys.stderr)
     # 確認用WAVは補助の出力なので、合成に失敗しても TAB が残るように TAB の後で作る
     preview_error = None
     if inputs.preview_path is not None:
@@ -1387,8 +1395,11 @@ def _process_one(args, config: PipelineConfig, stack: contextlib.ExitStack) -> N
     progress(PROGRESS_OUTPUT_DONE)
     _report(res, config)
     if preview_error is not None:
-        kind = "MIDI" if config.midi_output else "TAB譜"
-        raise _fail(f"確認用WAVの作成に失敗しました（{kind}は出力済みです）: {preview_error}", EXIT_PROCESSING_FAILED)
+        failure = _fail(f"確認用WAVの作成に失敗しました（{kind}は出力済みです）: {preview_error}", EXIT_PROCESSING_FAILED)
+        if res.debug_error is None:
+            raise failure
+    if res.debug_error is not None:
+        raise _Exit(EXIT_OUTPUT_DEST)
 
 
 def _plan_batch(args, config: PipelineConfig | None = None) -> list[tuple[str, Path]]:
