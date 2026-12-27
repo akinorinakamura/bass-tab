@@ -165,6 +165,24 @@ def note_bar_numbers(
 
     ``all_starts`` は TAB に置かれる全ノートの開始時刻（ずらし量の決定用。省略時は ``starts``）。
     """
+    positions = note_bar_columns(
+        starts, bpm, beats_per_bar, beat_unit, offset, beat_times, grid, all_starts, beat_origin
+    )
+    return [bar for bar, _ in positions]
+
+
+def note_bar_columns(
+    starts: list[float],
+    bpm: float,
+    beats_per_bar: int = 4,
+    beat_unit: int = 4,
+    offset: float = 0.0,
+    beat_times: list[float] | None = None,
+    grid: int = DEFAULT_GRID,
+    all_starts: list[float] | None = None,
+    beat_origin: int = 0,
+) -> list[tuple[int, int]]:
+    """ノート開始時刻（秒）→ TAB 上の（小節番号 1始まり, 小節内の列 0始まり）。引数は note_bar_numbers と同じ。"""
     _validate(bpm, beats_per_bar, beat_unit, 1, grid)
     offset, beats = _clean_timing(offset, beat_times)
     steps_per_bar = beats_per_bar * grid // beat_unit
@@ -173,7 +191,8 @@ def note_bar_numbers(
         return quantize_note(t, 0.0, bpm, offset, beats, grid, beat_origin)[0]
 
     shift = _negative_shift([step(t) for t in (starts if all_starts is None else all_starts)], steps_per_bar)
-    return [(step(t) + shift) // steps_per_bar + 1 for t in starts]
+    positions = (divmod(step(t) + shift, steps_per_bar) for t in starts)
+    return [(bar_index + 1, column) for bar_index, column in positions]
 
 
 def count_leading_empty_bars(

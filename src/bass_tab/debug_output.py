@@ -13,6 +13,7 @@ from collections.abc import Sequence
 from pathlib import Path
 
 from .audio_input import DEBUG_FILE_NAMES, InputValidationError, wav_duration_seconds
+from .export import DEFAULT_GRID, note_bar_columns
 from .models import STANDARD_TUNING, Note
 from .separate import MODEL_NAME
 from .transcribe import RawNote
@@ -158,16 +159,42 @@ def _format_confidence(value: float | None) -> str:
     return "" if value is None else f"{value:.3f}"
 
 
-def bar_and_beat(
-    start: float, bpm: float, beats_per_bar: int = 4, beat_unit: int = 4, offset: float = 0.0
-) -> tuple[int, float]:
-    """開始時刻（秒）→ （小節番号 1始まり, 小節内の拍位置 1始まり）。手直しの目印用の参考値（純粋関数）。
+def bars_and_beats(
+    starts: Sequence[float],
+    bpm: float,
+    beats_per_bar: int = 4,
+    beat_unit: int = 4,
+    offset: float = 0.0,
+    *,
+    beats: Sequence[float] = (),
+    beat_origin: int = 0,
+    grid: int = DEFAULT_GRID,
+    placed_starts: Sequence[float] | None = None,
+    trimmed_bars: int = 0,
+) -> list[tuple[int, float]]:
+    """開始時刻（秒）→ （小節番号 1始まり, 小節内の拍位置 1始まり）。手直しの目印用（純粋関数）。
 
-    BPM は4分音符あたりとし、拍は beat_unit 分音符で数える。
+    TAB と同じ量子化（``grid``・``beats``・``beat_origin``）で求め、拍は beat_unit 分音符で数える。
+    ``placed_starts`` は TAB に置くノートの開始時刻（負位置のずらし量の決定用。省略時は ``starts``）。
+    ``trimmed_bars`` は --trim で先頭から除いた小節数。
+    TAB の1小節目より前になる音（割り当てできない音だけがあり得る）は、1小節目の頭にする。
     """
-    beats = (start - offset) * bpm / 60 * beat_unit / 4
-    bar_index = math.floor(beats / beats_per_bar)
-    return bar_index + 1, beats - bar_index * beats_per_bar + 1
+    positions = note_bar_columns(
+        list(starts),
+        bpm,
+        beats_per_bar,
+        beat_unit,
+        offset,
+        list(beats),
+        grid,
+        None if placed_starts is None else list(placed_starts),
+        beat_origin,
+    )
+    result = []
+    for bar, column in positions:
+        bar -= trimmed_bars
+        result.append((bar, column * beat_unit / grid + 1) if bar >= 1 else (1, 1.0))
+    return result
 
 
 def write_notes_clean(
@@ -178,14 +205,36 @@ def write_notes_clean(
     beats_per_bar: int = 4,
     beat_unit: int = 4,
     offset: float = 0.0,
+    beats: Sequence[float] = (),
+    beat_origin: int = 0,
+    grid: int = DEFAULT_GRID,
+    placed_starts: Sequence[float] | None = None,
+    trimmed_bars: int = 0,
 ) -> None:
     """整理後のノート。強さは整理の過程で失われるため空欄にする。
 
     ``bpm`` を渡すと、参考列 bar・beat（読み込み時は無視される）を末尾に付ける。
+    残りの引数は bars_and_beats と同じ。
     """
     with_pos = bpm is not None and bpm > 0
+    positions = (
+        bars_and_beats(
+            [n.start for n in notes],
+            bpm,  # type: ignore[arg-type]
+            beats_per_bar,
+            beat_unit,
+            offset,
+            beats=beats,
+            beat_origin=beat_origin,
+            grid=grid,
+            placed_starts=placed_starts,
+            trimmed_bars=trimmed_bars,
+        )
+        if with_pos
+        else []
+    )
     rows = []
-    for n in notes:
+    for i, n in enumerate(notes):
         row = [
             f"{n.start:.3f}",
             _clean_end(n),
@@ -195,7 +244,7 @@ def write_notes_clean(
             _format_confidence(n.confidence),
         ]
         if with_pos:
-            bar, beat = bar_and_beat(n.start, bpm, beats_per_bar, beat_unit, offset)  # type: ignore[arg-type]
+            bar, beat = positions[i]
             row += [bar, f"{beat:.2f}"]
         rows.append(row)
     _write_csv(path, rows, _HEADER + ["bar", "beat"] if with_pos else _HEADER)
@@ -411,6 +460,10 @@ def write_debug_files(
     beat_unit: int = 4,
     tuning: tuple[int, ...] = STANDARD_TUNING,
     beats: Sequence[float] = (),
+    beat_origin: int = 0,
+    grid: int = DEFAULT_GRID,
+    placed_starts: Sequence[float] | None = None,
+    trimmed_bars: int = 0,
 ) -> None:
     """debug_dir（検証済み）に途中経過を保存する。"""
     from .notes_io import NotesDocument, write_notes_json  # 循環importを避けるため遅延import
@@ -418,7 +471,17 @@ def write_debug_files(
     _prepare_debug_dir(debug_dir)
     write_notes_raw(debug_dir / "notes_raw.csv", raw)
     write_notes_clean(
-        debug_dir / "notes_clean.csv", notes, bpm=bpm, beats_per_bar=beats_per_bar, beat_unit=beat_unit, offset=offset
+        debug_dir / "notes_clean.csv",
+        notes,
+        bpm=bpm,
+        beats_per_bar=beats_per_bar,
+        beat_unit=beat_unit,
+        offset=offset,
+        beats=beats,
+        beat_origin=beat_origin,
+        grid=grid,
+        placed_starts=placed_starts,
+        trimmed_bars=trimmed_bars,
     )
     write_notes_json(
         debug_dir / "notes_clean.json",
