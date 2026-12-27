@@ -74,12 +74,29 @@ def test_cli_preview_no_overwrite_without_force(notes_csv, tmp_path):
     assert wav.read_bytes() != b"old"
 
 
-def test_cli_preview_empty_notes_makes_no_file(tmp_path, monkeypatch):
-    monkeypatch.setattr(cli, "read_notes_csv", lambda p: [])
+@pytest.mark.parametrize("to_file", [True, False])
+@pytest.mark.parametrize(
+    ("notes", "reason"),
+    [
+        ([], "ノートがありません"),
+        ([Note(start=3600.0, duration=1.0, midi=33)], "長すぎます"),
+    ],
+)
+def test_cli_preview_failure_still_outputs_tab(tmp_path, monkeypatch, capsys, notes, reason, to_file):
+    monkeypatch.setattr(cli, "read_notes_csv", lambda p: notes)
     csv = tmp_path / "n.csv"
     csv.write_text("x")
     wav = tmp_path / "p.wav"
-    assert cli.main(["--from-notes", str(csv), "--bpm", "100", "--preview", str(wav), "-q"]) == cli.EXIT_PROCESSING_FAILED
+    out = tmp_path / "out.txt"
+    args = ["--from-notes", str(csv), "--bpm", "100", "--preview", str(wav), "-q"]
+    if to_file:
+        args += ["-o", str(out)]
+    assert cli.main(args) == cli.EXIT_PROCESSING_FAILED
+    captured = capsys.readouterr()
+    tab = out.read_text(encoding="utf-8") if to_file else captured.out
+    assert "G|" in tab
+    assert reason in captured.err
+    assert "TAB譜は出力済みです" in captured.err
     assert not wav.exists()
 
 
