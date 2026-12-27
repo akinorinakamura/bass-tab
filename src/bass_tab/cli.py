@@ -1359,23 +1359,27 @@ def _process_one(args, config: PipelineConfig, stack: contextlib.ExitStack) -> N
                 EXIT_PROCESSING_FAILED,
             ) from None
     res = run_pipeline(inputs.work_input, inputs.notes_from_csv, config, inputs.debug_dir, inputs.stem_meta)
-    preview_wav = None
+    progress(PROGRESS_OUTPUT_START)
+    _write_output(res.output, inputs, args)
+    # 確認用WAVは補助の出力なので、合成に失敗しても TAB が残るように TAB の後で作る
+    preview_error = None
     if inputs.preview_path is not None:
         try:
             preview_wav = to_wav_bytes(res.notes)
         except ValueError as e:
-            raise _fail(f"確認用WAVの作成に失敗しました: {e}", EXIT_PROCESSING_FAILED) from None
-    progress(PROGRESS_OUTPUT_START)
-    _write_output(res.output, inputs, args)
-    if preview_wav is not None:
-        try:
-            write_output_atomic(inputs.preview_path, preview_wav, input_path=inputs.input_path, force=args.force)
-        except InputValidationError as e:
-            raise _fail(str(e), EXIT_OUTPUT_DEST) from None
-        except OSError as e:
-            raise _fail(f"確認用WAVを書き込めません: {e}", EXIT_OUTPUT_DEST) from None
+            preview_error = e
+        else:
+            try:
+                write_output_atomic(inputs.preview_path, preview_wav, input_path=inputs.input_path, force=args.force)
+            except InputValidationError as e:
+                raise _fail(str(e), EXIT_OUTPUT_DEST) from None
+            except OSError as e:
+                raise _fail(f"確認用WAVを書き込めません: {e}", EXIT_OUTPUT_DEST) from None
     progress(PROGRESS_OUTPUT_DONE)
     _report(res, config)
+    if preview_error is not None:
+        kind = "MIDI" if config.midi_output else "TAB譜"
+        raise _fail(f"確認用WAVの作成に失敗しました（{kind}は出力済みです）: {preview_error}", EXIT_PROCESSING_FAILED)
 
 
 def _plan_batch(args, config: PipelineConfig | None = None) -> list[tuple[str, Path]]:
