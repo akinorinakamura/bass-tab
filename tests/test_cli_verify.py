@@ -103,3 +103,36 @@ def test_problem_kinds():
     jump = [Note(0.0, 0.5, 29), Note(1.0, 0.5, 63)]  # E弦1フレット → G弦20フレット
     assert [(p.kind, p.start) for p in find_playability_problems(jump)] == [(PROBLEM_SHIFT, 1.0)]
     assert find_playability_problems([]) == []
+
+
+def _tab_bar_of_fret_20(tab):
+    """折り返し・休みのまとめをしないTABから、G弦20フレットがある小節番号を返す。"""
+    line = next(l for l in tab.splitlines() if l.startswith("G|"))
+    return next(i for i, bar in enumerate(line.split("|")) if "20" in bar)
+
+
+BEATS = tuple(round(i * 0.6, 1) for i in range(20))
+
+
+@pytest.mark.parametrize(
+    "offset, beats, start, extra, expected",
+    [
+        (4.0, (), 4.0, [], 1),  # offset のみ（曲頭の無音）
+        (1.2, BEATS, 4.8, [], 2),  # beats の途中を小節の頭にする（--first-beat 相当）
+        (1.2, BEATS, 4.8, ["--bpm", "120"], 2),  # JSONと同じBPMなら beats を使う
+        (1.2, BEATS, 4.8, ["--bpm", "240"], 5),  # 異なるBPMなら offset だけを使う
+    ],
+)
+def test_json_bar_numbers_match_tab(tmp_path, capsys, offset, beats, start, extra, expected):
+    # E弦1フレット → G弦20フレット（大きな移動として報告される）
+    notes = [Note(start=start, duration=0.5, midi=29), Note(start=start + 0.6, duration=0.5, midi=63)]
+    path = tmp_path / "notes.json"
+    write_notes_json(path, NotesDocument(notes, bpm=120.0, offset=offset, beats=beats))
+
+    assert cli.main(["--from-notes", str(path), "--width", "1000", "--no-collapse-rests", *extra]) == 0
+    tab_bar = _tab_bar_of_fret_20(capsys.readouterr().out)
+    assert cli.main(["verify", str(path), *extra]) == cli.EXIT_VERIFY_PROBLEMS
+    out = capsys.readouterr().out
+
+    assert tab_bar == expected
+    assert f"小節 {tab_bar}（{start + 0.6:.2f}秒）" in out
