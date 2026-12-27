@@ -29,6 +29,7 @@ from .audio_input import (
     write_output_atomic,
 )
 from .config import ConfigError, load_settings
+from .grid_check import suggest_grid
 from .debug_output import (
     MAX_NOTE_TIME_SEC,
     find_reusable_stem,
@@ -1270,6 +1271,22 @@ def _report(res: PipelineResult, config: PipelineConfig) -> None:
     )
     if quality_message:
         print(quality_message, file=sys.stderr)  # 警告なので quiet でも出す
+    # 拍の位置が分かるとき（検出ビートあり、または --first-beat 指定）だけ判定する。MIDI は --grid を使わない
+    if not config.midi_output and (res.beats or config.first_beat is not None):
+        suggested = suggest_grid(
+            [n.start for n in res.notes],
+            res.bpm,
+            config.grid,
+            res.offset,
+            res.beats,
+            config.beats_per_bar,
+            config.beat_unit,
+        )
+        if suggested is not None:
+            print(
+                f"警告: 音の位置が grid {config.grid} の列に合っていません。--grid {suggested} を試してください",
+                file=sys.stderr,
+            )  # 警告なので quiet でも出す
     if config.quiet:
         return
     midis = [a.note.midi for a in assignments]
