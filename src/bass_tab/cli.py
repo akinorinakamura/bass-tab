@@ -791,6 +791,14 @@ def _warn_notes_mismatch(label: str, cli_value, json_value) -> None:
     )
 
 
+def _notes_timing(doc, bpm: float) -> tuple[float, tuple[float, ...]]:
+    """ノートJSONの (offset, beats)。BPMがJSONと異なる場合は beats を使わない（TAB生成と verify で共通）。"""
+    if doc.beats and bpm != doc.bpm:
+        print("警告: BPMが異なるため、ノートJSONの beats は使わず、offset だけを使います", file=sys.stderr)
+        return doc.offset, ()
+    return doc.offset, doc.beats
+
+
 def _resolve_tuning(args) -> tuple | None:
     """--strings / --tuning から開放弦の並びを決める。None は標準4弦。"""
     if args.strings is not None and args.tuning is not None:
@@ -848,15 +856,12 @@ def _build_config(args) -> PipelineConfig:
     offset = 0.0
     beat_times: tuple[float, ...] = ()
     if doc is not None:
-        offset, beat_times = doc.offset, doc.beats
         # CLI・設定ファイルで明示された値を優先し、省略された項目だけJSONの値を使う
         if args.bpm is None:
             args.bpm = doc.bpm
         elif args.bpm != doc.bpm:
             _warn_notes_mismatch("--bpm", f"{args.bpm:g}", f"{doc.bpm:g}")
-            if beat_times:
-                print("警告: BPMが異なるため、ノートJSONの beats は使わず、offset だけを使います", file=sys.stderr)
-                beat_times = ()
+        offset, beat_times = _notes_timing(doc, args.bpm)
         if (beats_per_bar, beat_unit) != (doc.beats_per_bar, doc.beat_unit):
             _warn_notes_mismatch(
                 "拍子", f"{beats_per_bar}/{beat_unit}", f"{doc.beats_per_bar}/{doc.beat_unit}"
@@ -1523,12 +1528,18 @@ def _verify(args) -> int:
 
     problems = find_playability_problems(notes, tuning=tuning, max_fret=max_fret, max_span=args.max_span)
     if problems:
+        offset, beats = (0.0, ()) if doc is None else _notes_timing(doc, bpm)
+        # TAB生成と同じく、beats があれば offset が指す拍を小節の頭にする
+        offset, beat_origin = apply_first_beat(offset, beats)
         bars = note_bar_numbers(
             [p.start for p in problems],
             bpm,
             beats_per_bar,
             beat_unit,
+            offset,
+            list(beats),
             grid=args.grid,
+            beat_origin=beat_origin,
             # TAB に置かれる音だけを渡す（弾けない音は列を使わないので、小節番号がずれないようにする）
             all_starts=[
                 a.note.start
