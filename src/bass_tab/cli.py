@@ -79,6 +79,7 @@ from .transcribe import (
     TranscribeStats,
     TranscriptionError,
     MAX_TRANSPOSE,
+    _fold,
     drop_low_confidence,
     transcribe,
     transpose_notes,
@@ -1050,6 +1051,12 @@ def run_pipeline(
         notes, octave_jump_fixed = fix_isolated_octave_jumps(
             notes, tuning=effective_tuning, max_fret=effective_max_fret
         )
+
+    # ノート入力は transcribe を通らないので、ここでオクターブ補正する。移調後の音域で一度だけ
+    # 補正されるよう、音域を -transpose だけずらす（transcribe と同じ方法）
+    if notes_from_csv is not None:
+        shifted_tuning = tuple(t - config.transpose for t in effective_tuning)
+        notes = _fold(notes, shifted_tuning, effective_max_fret, config.fold_octave, fold_kwargs["notify"], stats)
 
     if config.transpose:
         notes, transposed_out = transpose_notes(

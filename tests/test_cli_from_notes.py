@@ -304,3 +304,54 @@ def test_json_matching_cli_values_no_warning(tmp_path, forbidden, capsys):
 def test_csv_still_requires_bpm_and_ignores_json_defaults(notes_csv, forbidden, capsys):
     assert cli.main(["--from-notes", str(notes_csv)]) == cli.EXIT_USAGE
     assert "--bpm" in capsys.readouterr().err
+
+
+# --- --fold-octave（ノート入力） ---
+
+
+def _run_notes(tmp_path, capsys, midis, kind, *extra):
+    """midis のノートを CSV/JSON にして実行し、(TAB, 標準エラー出力) を返す。"""
+    notes = [Note(start=i * 0.5, duration=0.5, midi=m) for i, m in enumerate(midis)]
+    if kind == "csv":
+        src = tmp_path / "fold.csv"
+        debug_output.write_notes_clean(src, notes)
+    else:
+        src = _json(tmp_path, notes=notes, bpm=100.0, bpb=4, tuning=(28, 33, 38, 43))
+    out = tmp_path / "fold.txt"
+    assert cli.main(["--from-notes", str(src), "--bpm", "100", "-o", str(out), "--force", *extra]) == 0
+    return out.read_text(encoding="utf-8"), capsys.readouterr().err
+
+
+@pytest.mark.parametrize("kind", ["csv", "json"])
+def test_fold_octave_from_notes(tmp_path, forbidden, capsys, kind):
+    expected, _ = _run_notes(tmp_path, capsys, [34, 67], kind)
+    folded, err = _run_notes(tmp_path, capsys, [22, 79], kind, "--fold-octave")
+    assert folded == expected  # 22 → 34、79 → 67（音域 28〜67）
+    assert "オクターブ補正: 2 音" in err  # 通知
+    assert "オクターブ補正: 2件" in err  # 要約
+    assert "割り当てできなかったノート数: 0" in err
+
+
+def test_without_fold_octave_from_notes_unchanged(tmp_path, forbidden, capsys):
+    _, err = _run_notes(tmp_path, capsys, [22, 79], "csv")
+    assert "オクターブ補正" not in err
+    assert "割り当てできなかったノート数: 2" in err
+
+
+def test_fold_octave_from_notes_uses_max_fret(tmp_path, forbidden, capsys):
+    expected, _ = _run_notes(tmp_path, capsys, [45], "csv", "--max-fret", "12")
+    folded, err = _run_notes(tmp_path, capsys, [57], "csv", "--max-fret", "12", "--fold-octave")
+    assert folded == expected  # 上限は 43 + 12 = 55
+    assert "オクターブ補正: 1件" in err
+
+
+@pytest.mark.parametrize("kind", ["csv", "json"])
+def test_fold_octave_from_notes_with_transpose(tmp_path, forbidden, capsys, kind):
+    # 28 → 移調で 27（音域外）→ 39。66 は移調後 65 で音域内（移調前にも動かさない）
+    # 68 → 移調で 67（音域内）。移調前に折り返すと 55 になってしまう
+    expected, _ = _run_notes(tmp_path, capsys, [39, 65, 67], kind)
+    folded, err = _run_notes(tmp_path, capsys, [28, 66, 68], kind, "--fold-octave", "--transpose", "-1")
+    assert _tab_rows(folded) == _tab_rows(expected)
+    assert "オクターブ補正: 1 音" in err
+    assert "オクターブ補正: 1件" in err
+    assert "除きました" not in err
