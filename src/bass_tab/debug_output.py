@@ -334,11 +334,42 @@ def has_tool_stem_meta(debug_dir: Path) -> bool:
     )
 
 
+def _convert_to_wav(source: Path, out: Path) -> None:
+    """FLAC / OGG / MP3 を、モノラル 16bit PCM の WAV に変換する（少しずつ読み、全体はメモリに載せない）。
+
+    モノラルにするのは、再入力のときにファイルサイズの上限を超えにくくするため。失敗は OSError。
+    """
+    try:
+        soundfile = importlib.import_module("soundfile")
+
+        class SequentialSoundFile(soundfile.SoundFile):
+            def seekable(self) -> bool:  # 長さ不明のファイルは、読むたびのシークが失敗し得る
+                return False
+
+        with SequentialSoundFile(str(source)) as src:
+            with soundfile.SoundFile(
+                str(out), "w", samplerate=src.samplerate, channels=1, format="WAV", subtype="PCM_16"
+            ) as dst:
+                while len(block := src.read(65536, dtype="float32", always_2d=True)) > 0:
+                    dst.write(block.mean(axis=1))
+    except (ImportError, RuntimeError, ValueError, OSError) as e:
+        out.unlink(missing_ok=True)  # 書きかけを残さない
+        raise OSError(f"ベース音源をWAVに変換できません: {e}") from e
+
+
 def save_bass_wav(debug_dir: Path, bass_wav: Path, meta: dict | None = None) -> None:
-    """分離したベース音源を、一時ディレクトリが消える前に debug_dir へコピーする。meta があれば一緒に保存する。"""
+    """ベース音源を、一時ディレクトリが消える前に debug_dir へ WAV で保存する。meta があれば一緒に保存する。
+
+    WAV はそのままコピーし、それ以外（--no-separate の FLAC / OGG / MP3 入力）は WAV に変換する。
+    """
     _prepare_debug_dir(debug_dir)
     (debug_dir / STEM_META_NAME).unlink(missing_ok=True)  # bass.wav を差し替える間、古い meta を残さない
-    shutil.copyfile(bass_wav, debug_dir / "bass.wav")
+    out = debug_dir / "bass.wav"
+    if Path(bass_wav).suffix.lower() == ".wav":
+        shutil.copyfile(bass_wav, out)
+    else:
+        out.unlink(missing_ok=True)  # 入力へのハードリンクでも、入力を書き換えない
+        _convert_to_wav(Path(bass_wav), out)
     if meta is not None:
         (debug_dir / STEM_META_NAME).write_text(json.dumps(meta), encoding="utf-8")
 
