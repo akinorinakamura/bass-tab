@@ -167,8 +167,8 @@ def test_csv_has_bar_and_beat_columns(tmp_path):
 
 def test_bar_and_beat_for_other_time_signature():
     # 120BPM・6/8: 8分音符1つ=0.25秒、1小節=1.5秒
-    assert debug_output.bar_and_beat(1.5, 120.0, 6, 8) == (2, pytest.approx(1.0))
-    assert debug_output.bar_and_beat(0.5, 120.0, 6, 8, offset=0.5) == (1, pytest.approx(1.0))
+    assert debug_output.bars_and_beats([1.5], 120.0, 6, 8) == [(2, pytest.approx(1.0))]
+    assert debug_output.bars_and_beats([0.5], 120.0, 6, 8, offset=0.5) == [(1, pytest.approx(1.0))]
 
 
 def test_csv_round_trip_with_bar_beat_columns(tmp_path):

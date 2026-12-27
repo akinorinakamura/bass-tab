@@ -1176,6 +1176,10 @@ def run_pipeline(
                 beat_unit=config.beat_unit,
                 tuning=effective_tuning,
                 beats=beats,
+                beat_origin=beat_origin,
+                grid=config.grid,
+                placed_starts=[a.note.start for a in result.assignments],
+                trimmed_bars=trimmed_bars,
             )
         except OSError as e:
             raise _fail(f"デバッグ用ファイルを書き込めません: {e}", EXIT_OUTPUT_DEST) from None
