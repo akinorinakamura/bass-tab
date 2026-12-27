@@ -105,6 +105,33 @@ def test_hard_passages_custom_thresholds():
     assert len(find_hard_passages(notes, shift_threshold=4)) == 1
 
 
+@pytest.mark.parametrize(
+    "next_start, warned",
+    [(1.3, True), (1.4, False), (5.0, False)],  # 前の音は 0.4 秒で終わる
+)
+def test_hard_passages_shift_ignored_after_rest(next_start, warned):
+    notes = [a(40, 4, 2, 0.0), a(46, 4, 8, next_start)]
+    expected = [HardPassage(start=next_start, kind="shift", amount=6)] if warned else []
+    assert find_hard_passages(notes) == expected
+
+
+def test_hard_passages_rest_counted_from_end_of_previous_note():
+    long_note = Assignment(Note(0.0, 2.0, 40), 4, 2)
+    notes = [long_note, a(46, 4, 8, 2.5)]  # 開始の差は 2.5 秒だが、空きは 0.5 秒
+    assert [p.kind for p in find_hard_passages(notes)] == ["shift"]
+
+
+def test_hard_passages_rest_uses_last_fretted_note():
+    # 開放弦は押弦ではないので、空きは 2F の終了から数える
+    notes = [a(40, 4, 2, 0.0), a(33, 3, 0, 1.0), a(46, 4, 8, 1.5)]
+    assert find_hard_passages(notes) == []
+
+
+def test_hard_passages_span_reported_after_rest():
+    notes = [a(40, 4, 1, 0.0), a(46, 4, 8, 3.0), a(52, 3, 14, 3.0)]  # 幅 6
+    assert find_hard_passages(notes) == [HardPassage(start=3.0, kind="span", amount=6)]
+
+
 def test_smaller_max_span_never_increases_wide_passages():
     from bass_tab.fingering import assign_fingering
     from bass_tab.models import Note
