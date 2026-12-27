@@ -1051,17 +1051,19 @@ def run_pipeline(
 
     effective_tuning = tuning if tuning is not None else STANDARD_TUNING
     effective_max_fret = config.max_fret if config.max_fret is not None else DEFAULT_MAX_FRET
+    # 移調前の音に対する音域判定は、移調後の音域に合うよう -transpose だけずらした調弦で行う
+    # （transcribe と同じ方法）
+    shifted_tuning = tuple(t - config.transpose for t in effective_tuning)
     octave_jump_fixed = 0
     # ノート入力は手直し済み（または補正済み）なので、書かれた音高をそのまま使う
     if config.octave_fix and notes_from_csv is None:
         notes, octave_jump_fixed = fix_isolated_octave_jumps(
-            notes, tuning=effective_tuning, max_fret=effective_max_fret
+            notes, tuning=shifted_tuning, max_fret=effective_max_fret
         )
 
     # ノート入力は transcribe を通らないので、ここでオクターブ補正する。移調後の音域で一度だけ
-    # 補正されるよう、音域を -transpose だけずらす（transcribe と同じ方法）
+    # 補正されるようにする
     if notes_from_csv is not None:
-        shifted_tuning = tuple(t - config.transpose for t in effective_tuning)
         notes = _fold(notes, shifted_tuning, effective_max_fret, config.fold_octave, fold_kwargs["notify"], stats)
 
     if config.transpose:
