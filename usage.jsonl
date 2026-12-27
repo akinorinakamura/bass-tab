@@ -653,3 +653,4 @@
 {"kind": "merge", "pr": 306, "title": "[agent] #303 [提案] 休みを挟む移動は弾きにくい扱いにしない", "run": "https://github.com/akinorinakamura/bass-tab/actions/runs/52127365160", "ts": "2026-12-27T15:08:43Z"}
 {"kind": "usage", "role": "developer", "cost": 0.4398626, "tokens": 81057, "turns": 18, "ok": true, "limit_hit": false, "subtype": "success", "ref": "issue#304", "run": "https://github.com/akinorinakamura/bass-tab/actions/runs/52127365160", "ts": "2026-12-27T15:10:23Z"}
 {"kind": "usage", "role": "reviewer", "cost": 0.1985656, "tokens": 37231, "turns": 7, "ok": true, "limit_hit": false, "subtype": "success", "ref": "issue#304", "run": "https://github.com/akinorinakamura/bass-tab/actions/runs/52127365160", "ts": "2026-12-27T15:11:16Z"}
+{"kind": "merge", "pr": 307, "title": "[agent] #304 [提案] 3連系などgridが合わない曲を知らせる", "run": "https://github.com/akinorinakamura/bass-tab/actions/runs/52127365160", "ts": "2026-12-27T15:11:31Z"}
