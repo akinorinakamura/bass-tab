@@ -14,13 +14,14 @@ from pathlib import Path
 
 from .audio_input import DEBUG_FILE_NAMES, InputValidationError, wav_duration_seconds
 from .export import DEFAULT_GRID, note_bar_columns
-from .models import STANDARD_TUNING, Note
+from .models import STANDARD_TUNING, Note, note_name_to_midi
 from .separate import MODEL_NAME
 from .transcribe import RawNote
 
 _NAMES = ("C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B")
 MAX_NOTE_TIME_SEC = 6 * 3600  # ノートCSVで受け付ける時刻の上限（6時間）
 MAX_NOTE_ROWS = 200_000  # ノートCSVで受け付ける行数の上限
+MAX_NAME_MISMATCH_LINES = 10  # name と midi の食い違いを1行ずつ表示する上限
 _HEADER = ["start", "end", "midi", "name", "amplitude", "confidence"]
 
 
@@ -258,11 +259,37 @@ def _clean_end(n: Note) -> str:
     return end
 
 
+def _midi_from_name(name: str) -> int | None:
+    """音名として読めれば MIDI 番号、読めなければ None。"""
+    try:
+        return note_name_to_midi(name)
+    except ValueError:
+        return None
+
+
+def _warn_name_mismatches(shown: Sequence[str], total: int) -> None:
+    """name と midi が食い違う行を標準エラーに出す（警告なので --quiet でも出す）。"""
+    if not total:
+        return
+    lines = [
+        f"警告: ノートCSVの name と midi が違う行が {total} 行あります。"
+        "midi を使う（音を直すときは midi を直すか、midi を空欄にする）",
+        *shown,
+    ]
+    if total > len(shown):
+        lines.append(f"  ほか {total - len(shown)} 行")
+    print("\n".join(lines), file=sys.stderr)
+
+
 def read_notes_csv(path: Path) -> list[Note]:
     """write_notes_raw / write_notes_clean が書いたノートCSVを読む。
 
     必須の列は start, end, midi。不正な内容は InputValidationError（日本語メッセージ）。
+    midi が空欄の行は name（音名）から音高を決める。name と midi が違う行は midi を使い、
+    標準エラーに警告を出す。
     """
+    mismatches: list[str] = []  # 表示する行だけを持つ
+    mismatch_count = 0
     try:
         with open(path, encoding="utf-8", newline="") as f:
             reader = csv.DictReader(f)
@@ -290,10 +317,19 @@ def read_notes_csv(path: Path) -> list[Note]:
                     end = float(row["end"])
                 except ValueError:
                     raise bad(f"end の値が数値ではありません: {row['end']!r}") from None
-                try:
-                    midi = int(row["midi"])
-                except ValueError:
-                    raise bad(f"midi の値が整数ではありません: {row['midi']!r}") from None
+                name = (row.get("name") or "").strip()
+                name_midi = _midi_from_name(name) if name else None
+                if row["midi"].strip():
+                    try:
+                        midi = int(row["midi"])
+                    except ValueError:
+                        raise bad(f"midi の値が整数ではありません: {row['midi']!r}") from None
+                elif name_midi is not None:
+                    midi = name_midi
+                elif name:
+                    raise bad(f"midi が空欄で、name が音名として読めません: {name!r}")
+                else:
+                    raise bad("midi と name がどちらも空欄です")
                 if not (math.isfinite(start) and math.isfinite(end)):
                     raise bad("start/end が有限の数値ではありません")
                 if start < 0 or end < 0:
@@ -315,9 +351,16 @@ def read_notes_csv(path: Path) -> list[Note]:
                         confidence = math.nan
                     if not 0 <= confidence <= 1:  # nan もここで弾く
                         raise bad("confidence は 0〜1 の数値にしてください")
+                if name_midi is not None and name_midi != midi:
+                    mismatch_count += 1
+                    if len(mismatches) < MAX_NAME_MISMATCH_LINES:
+                        mismatches.append(
+                            f"  {line_no}行目: name={name}（MIDI {name_midi}）、midi={midi}（{note_name(midi)}）"
+                        )
                 notes.append(Note(start=start, duration=end - start, midi=midi, confidence=confidence))
     except (OSError, UnicodeDecodeError, csv.Error) as e:
         raise InputValidationError(f"ノートCSVを読めません: {e}") from None
+    _warn_name_mismatches(mismatches, mismatch_count)
     return sorted(notes, key=lambda n: (n.start, n.midi))
 
 
