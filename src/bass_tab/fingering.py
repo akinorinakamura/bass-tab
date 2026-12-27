@@ -33,6 +33,8 @@ POSITION_SHIFT_THRESHOLD = 5
 # 警告（find_hard_passages）の既定値。実曲で見直しやすいよう定数にしてある
 HARD_SHIFT_THRESHOLD = POSITION_SHIFT_THRESHOLD
 HARD_CHORD_SPAN = MAX_CHORD_SPAN
+# 押弦の音が途切れてからこの秒数以上あけば、大きな移動でも警告しない（移動する余裕がある）
+HARD_SHIFT_REST_SECONDS = 1.0
 
 
 @dataclass
@@ -59,7 +61,7 @@ def playability_stats(assignments: list[Assignment]) -> PlayabilityStats:
         return PlayabilityStats()
     groups = _fretted_groups(assignments)
     open_count = sum(1 for a in assignments if a.fret == 0)
-    positions = [sum(frets) / len(frets) for _, frets in _positions(groups)]
+    positions = [sum(frets) / len(frets) for _, _, frets in _positions(groups)]
     moves = [abs(b - a) for a, b in zip(positions, positions[1:])]
     return PlayabilityStats(
         total_movement=round(sum(moves)),
@@ -69,23 +71,30 @@ def playability_stats(assignments: list[Assignment]) -> PlayabilityStats:
     )
 
 
-def _fretted_groups(assignments: list[Assignment]) -> list[tuple[float, list[int]]]:
-    """開始時刻順に同時発音でまとめ、(先頭の開始時刻, 押弦フレット一覧) を返す。開放弦のみのグループは空リスト。"""
+def _fretted_groups(assignments: list[Assignment]) -> list[tuple[float, float, list[int]]]:
+    """開始時刻順に同時発音でまとめ、(先頭の開始時刻, 押弦の終了時刻, 押弦フレット一覧) を返す。
+
+    終了時刻は押弦している音のうち最も遅いもの。開放弦のみのグループはフレット一覧が空リスト。
+    """
     ordered = sorted(assignments, key=lambda a: (a.note.start, a.note.midi))
-    groups: list[tuple[float, list[int]]] = []
+    groups: list[tuple[float, float, list[int]]] = []
     i = 0
     while i < len(ordered):
         j = i + 1
         while j < len(ordered) and ordered[j].note.start - ordered[i].note.start <= CHORD_TOLERANCE:
             j += 1
-        groups.append((ordered[i].note.start, [a.fret for a in ordered[i:j] if a.fret > 0]))
+        fretted = [a for a in ordered[i:j] if a.fret > 0]
+        end = max((a.note.start + a.note.duration for a in fretted), default=ordered[i].note.start)
+        groups.append((ordered[i].note.start, end, [a.fret for a in fretted]))
         i = j
     return groups
 
 
-def _positions(groups: list[tuple[float, list[int]]]) -> list[tuple[float, list[int]]]:
+def _positions(
+    groups: list[tuple[float, float, list[int]]],
+) -> list[tuple[float, float, list[int]]]:
     """押弦のあるグループだけに絞る。"""
-    return [(start, frets) for start, frets in groups if frets]
+    return [group for group in groups if group[2]]
 
 
 @dataclass(frozen=True)
@@ -99,23 +108,29 @@ def find_hard_passages(
     assignments: list[Assignment],
     shift_threshold: int = HARD_SHIFT_THRESHOLD,
     max_span: int = HARD_CHORD_SPAN,
+    rest_seconds: float = HARD_SHIFT_REST_SECONDS,
 ) -> list[HardPassage]:
     """弾きにくい箇所を探す（純粋関数）。
 
     移動が shift_threshold を「超えた」箇所と、同時発音のフレット幅が max_span を
     「超えた」箇所を、開始時刻順に返す。計算は playability_stats と同じ（開放弦は除く、
     和音は平均フレットを位置とみなす）。空・1音だけなら空リスト。
+    ただし、直前の押弦音の終了から次の押弦音の開始まで rest_seconds 以上あく移動は数えない。
     """
     result: list[HardPassage] = []
     prev: float | None = None
-    for start, frets in _positions(_fretted_groups(assignments)):
+    prev_end = 0.0
+    for start, end, frets in _positions(_fretted_groups(assignments)):
         span = max(frets) - min(frets)
         if span > max_span:
             result.append(HardPassage(start=start, kind="span", amount=span))
         pos = sum(frets) / len(frets)
-        if prev is not None and abs(pos - prev) > shift_threshold:
+        # 時刻の引き算の丸め誤差で、ちょうど rest_seconds の空きを取りこぼさないようにする
+        rested = start - prev_end >= rest_seconds - 1e-6
+        if prev is not None and not rested and abs(pos - prev) > shift_threshold:
             result.append(HardPassage(start=start, kind="shift", amount=round(abs(pos - prev))))
         prev = pos
+        prev_end = end
     return result
 
 

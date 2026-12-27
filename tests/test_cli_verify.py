@@ -105,6 +105,13 @@ def test_problem_kinds():
     assert find_playability_problems([]) == []
 
 
+def test_shift_after_rest_is_ok(tmp_path, capsys):
+    # E弦1フレット → 休み → G弦20フレット
+    path = _csv(tmp_path, [Note(0.0, 0.5, 29), Note(2.0, 0.5, 63)])
+    assert cli.main(["verify", path, "--bpm", "120"]) == 0
+    assert "問題なし" in capsys.readouterr().out
+
+
 def _tab_bar_of_fret_20(tab):
     """折り返し・休みのまとめをしないTABから、G弦20フレットがある小節番号を返す。"""
     line = next(l for l in tab.splitlines() if l.startswith("G|"))
