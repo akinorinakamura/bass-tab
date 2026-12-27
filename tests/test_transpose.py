@@ -1,6 +1,9 @@
+import wave
+from pathlib import Path
+
 import pytest
 
-from bass_tab import cli, debug_output
+from bass_tab import cli, debug_output, separate
 from bass_tab.export import format_header
 from bass_tab.models import Note
 from bass_tab.transcribe import transpose_notes
@@ -65,6 +68,41 @@ def test_cli_transpose_header(notes_csv, tmp_path):
     code, out = _run(notes_csv, tmp_path, "--transpose", "2")
     assert code == 0
     assert "移調: +2半音" in out.read_text(encoding="utf-8")
+
+
+@pytest.mark.parametrize(
+    "transpose, midis, expected",
+    [
+        # 補正すると移調後に音域外（27）になる音は、補正せず残す
+        (-5, [33, 44, 33], [28, 39, 28]),
+        # 移調後なら弾ける音域に入る補正は行う
+        (5, [26, 38, 26], [31, 31, 31]),
+        # 移調なしは従来どおり
+        (0, [33, 44, 33], [33, 32, 33]),
+        (0, [28, 40, 28], [28, 28, 28]),
+    ],
+)
+def test_cli_octave_jump_fix_uses_transposed_range(tmp_path, monkeypatch, transpose, midis, expected):
+    def fake_separate(wav_path, work_dir, max_size_bytes=0):
+        out = Path(work_dir) / "bass.wav"
+        out.write_bytes(b"stem")
+        return out
+
+    notes = [Note(start=i * 0.5, duration=0.5, midi=m) for i, m in enumerate(midis)]
+    wav = tmp_path / "in.wav"
+    with wave.open(str(wav), "wb") as w:
+        w.setnchannels(1)
+        w.setsampwidth(2)
+        w.setframerate(8000)
+        w.writeframes(b"\x00\x10" * 8000)
+    monkeypatch.setattr(separate, "separate_bass", fake_separate)
+    monkeypatch.setattr(cli, "transcribe", lambda p, **kw: list(notes))
+    debug = tmp_path / "dbg"
+    args = [str(wav), "--bpm", "120", "--transpose", str(transpose), "--debug-dir", str(debug)]
+    assert cli.main([*args, "-o", str(tmp_path / "out.txt")]) == 0
+    rows = (debug / "notes_clean.csv").read_text(encoding="utf-8-sig").splitlines()
+    column = rows[0].split(",").index("midi")
+    assert [int(r.split(",")[column]) for r in rows[1:]] == expected
 
 
 @pytest.mark.parametrize("value", ["13", "-13", "1.5", "abc"])
