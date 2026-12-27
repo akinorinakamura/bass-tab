@@ -8,6 +8,8 @@
   （BPM の誤差や揺れで、曲が進むほどずれるのを防ぐ）
 - 音の長さは、終了時刻も同じ方法で列に直し、開始列との差（最低1列）を列数とする（quantize_note）。
   テキストTABでは show_duration=True のときだけ、2列以上の音に持続記号「=」を付ける
+- 開始時刻の差が CHORD_TOLERANCE 以内の音は和音として同じ列に置く。差がそれを超える音が同じ列になるときは、
+  和音に見えないよう後の音を次の列へ1つだけずらす。次の列も埋まっていれば省いて注記する（_resolve_columns）
 """
 
 from __future__ import annotations
@@ -17,6 +19,7 @@ import math
 import statistics
 import struct
 
+from bass_tab.fingering import CHORD_TOLERANCE
 from bass_tab.models import STANDARD_STRING_NAMES, STANDARD_TUNING, Assignment, Note, midi_to_note_name
 
 # 弦番号は models.py の規約（1 = 最も高い弦）。弦名は高い弦から並べる
@@ -150,6 +153,38 @@ def _negative_shift(steps: list[int], steps_per_bar: int) -> int:
     return 0
 
 
+def _resolve_columns(starts: list[float], steps: list[int]) -> list[tuple[int, bool]]:
+    """量子化した列を、別のタイミングの音が同じ列に並ばないように直す（純粋関数）。
+
+    ``starts``（秒）と ``steps``（量子化した列）は同じ並び。戻り値も同じ並びの (列, 省くか)。
+    開始時刻の差が CHORD_TOLERANCE 以内の音は和音として、最初の音の列にまとめる。
+    列が先の音で埋まっていれば次の列へずらす。次の列に別の音があれば、他の音は動かさずに省く。
+    """
+    groups: list[list[int]] = []
+    for i in sorted(range(len(starts)), key=lambda i: starts[i]):
+        # 1e-9 は浮動小数の誤差（1.02 - 1.0 > 0.02 など）を吸収するため
+        if groups and starts[i] - starts[groups[-1][0]] <= CHORD_TOLERANCE + 1e-9:
+            groups[-1].append(i)
+        else:
+            groups.append([i])
+    natural = {steps[group[0]] for group in groups}
+    used: set[int] = set()
+    result = [(0, False)] * len(starts)
+    for group in groups:
+        column = steps[group[0]]
+        omitted = False
+        if column in used:
+            if column + 1 in used or column + 1 in natural:
+                omitted = True
+            else:
+                column += 1
+        if not omitted:
+            used.add(column)
+        for i in group:
+            result[i] = (column, omitted)
+    return result
+
+
 def note_bar_numbers(
     starts: list[float],
     bpm: float,
@@ -161,9 +196,9 @@ def note_bar_numbers(
     all_starts: list[float] | None = None,
     beat_origin: int = 0,
 ) -> list[int]:
-    """ノート開始時刻（秒）→ TAB 上の小節番号（1始まり）。to_text_tab と同じ量子化・負位置ずらしを使う（純粋関数）。
+    """ノート開始時刻（秒）→ TAB 上の小節番号（1始まり）。to_text_tab と同じ量子化・列のずらしを使う（純粋関数）。
 
-    ``all_starts`` は TAB に置かれる全ノートの開始時刻（ずらし量の決定用。省略時は ``starts``）。
+    ``all_starts`` は TAB に置かれる全ノートの開始時刻（ずらし方の決定用。省略時は ``starts``）。
     """
     positions = note_bar_columns(
         starts, bpm, beats_per_bar, beat_unit, offset, beat_times, grid, all_starts, beat_origin
@@ -190,8 +225,11 @@ def note_bar_columns(
     def step(t: float) -> int:
         return quantize_note(t, 0.0, bpm, offset, beats, grid, beat_origin)[0]
 
-    shift = _negative_shift([step(t) for t in (starts if all_starts is None else all_starts)], steps_per_bar)
-    positions = (divmod(step(t) + shift, steps_per_bar) for t in starts)
+    placed_starts = starts if all_starts is None else all_starts
+    steps = [step(t) for t in placed_starts]
+    shift = _negative_shift(steps, steps_per_bar)
+    columns = {t: column for t, (column, _) in zip(placed_starts, _resolve_columns(placed_starts, steps))}
+    positions = (divmod(columns.get(t, step(t)) + shift, steps_per_bar) for t in starts)
     return [(bar_index + 1, column) for bar_index, column in positions]
 
 
@@ -281,6 +319,8 @@ def to_text_tab(
     ``timestamps`` が True のとき、各段の小節番号行の上に、その段の先頭小節の時刻（m:ss）を付ける
     （分割した小節の続きの段と、休みの行には付けない）。``time_origin`` は表示する時刻に足す秒数
     （区間を切り出したときの、元の音源での開始位置）。
+    開始時刻の差が CHORD_TOLERANCE を超える音が同じ列になるときは後の音を次の列に置き、
+    次の列も埋まっていれば「同じ列に収まらず省いた音」として末尾に出す。
     音のない拍の頭の列は、先頭の「-」が「.」になる（6/8 などの複合拍子は付点4分ごと）。
     """
     _validate(bpm, beats_per_bar, beat_unit, max_width, grid)
@@ -299,9 +339,16 @@ def to_text_tab(
             lengths[id(a)] = length
             placed.append((first, a))
 
+    # 別のタイミングの音が和音に見えないよう列を直す。収まらない音は黙って消さず注記に回す
+    resolved = _resolve_columns([a.note.start for _, a in placed], [s for s, _ in placed])
+    crowded: list[Note] = [a.note for (_, a), (_, omitted) in zip(placed, resolved) if omitted]
+    # 小節単位のずらし量は、省く音も含めて決める（note_bar_columns と同じ）
+    natural_steps = [s for s, _ in placed]
+    placed = [(column, a) for (_, a), (column, omitted) in zip(placed, resolved) if not omitted]
+
     # 最初のビートより前の音（負の位置）は、潰さずに小節単位で全体をずらして先頭に小節を足す
     # （小節内の拍位置を保つため、ずらす量は小節の整数倍にする）
-    shift = _negative_shift([s for s, _ in placed], steps_per_bar)
+    shift = _negative_shift(natural_steps, steps_per_bar)
     if shift:
         placed = [(s + shift, a) for s, a in placed]
 
@@ -311,12 +358,12 @@ def to_text_tab(
         removed_steps = trim_bars * steps_per_bar
         placed = [(s - trim_bars * steps_per_bar, a) for s, a in placed]
 
-    # 同じ(弦, 位置)に量子化された音は先の1音だけ残し、残りは黙って消さず割当不可欄に回す
+    # 和音の中で同じ(弦, 位置)になった音は先の1音だけ残し、残りは省いた音の欄に回す
     occupied: set[tuple[int, int]] = set()
     kept: list[tuple[int, Assignment]] = []
     for s, a in placed:
         if (a.string, s) in occupied:
-            skipped.append(a.note)
+            crowded.append(a.note)
         else:
             occupied.add((a.string, s))
             kept.append((s, a))
@@ -390,7 +437,7 @@ def to_text_tab(
     if collapse_rests:
         empty_bars = set(range(n_bars))
         sounding = [(s, lengths[id(a)]) for s, a in placed]
-        for n in skipped:
+        for n in skipped + crowded:
             first, length = quantize_note(n.start, n.duration, bpm, offset, beats, grid, beat_origin)
             sounding.append((first + shift - max(trim_bars, 0) * steps_per_bar, length))
         for first, length in sounding:
@@ -456,6 +503,10 @@ def to_text_tab(
     if skipped:
         out.append("# 割当不可の音:")
         for n in sorted(skipped, key=lambda x: x.start):
+            out.append(f"#   {n.start:.2f}秒 MIDI {n.midi}")
+    if crowded:
+        out.append("# 同じ列に収まらず省いた音（--grid や --bpm を確認してください）:")
+        for n in sorted(crowded, key=lambda x: x.start):
             out.append(f"#   {n.start:.2f}秒 MIDI {n.midi}")
     return "\n".join(out).rstrip("\n") + "\n"
 

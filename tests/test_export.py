@@ -175,13 +175,19 @@ def test_notes_before_first_beat_with_beat_times():
     assert _fret_cols(text) == [8, 12, 16]
 
 
-def test_same_string_same_column_collision_is_reported():
+def test_same_string_same_column_moves_to_next_column():
     # 0.0秒 と 0.03秒 は同じ16分列に量子化される（同じ弦）
     notes = [TabNote(0.0, 28, 0, 0), TabNote(0.03, 29, 0, 1)]
     out = to_text_tab(notes)
-    assert "割当不可" in out
-    assert "0.03秒 MIDI 29" in out
-    assert rows(out)[3].startswith("E|0")
+    assert "省いた音" not in out and "割当不可" not in out
+    assert rows(out)[3].startswith("E|0-1-")
+
+
+def test_same_string_within_chord_tolerance_is_reported_as_omitted():
+    out = to_text_tab([TabNote(0.0, 28, 0, 0), TabNote(0.01, 29, 0, 1)])
+    assert "同じ列に収まらず省いた音" in out and "0.01秒 MIDI 29" in out
+    assert "割当不可" not in out
+    assert rows(out)[3].startswith("E|0---")
 
 
 def test_same_column_different_strings_not_collision():
@@ -343,7 +349,7 @@ def test_grid_invalid_values():
 
 def test_grid_collision_not_silently_dropped():
     out = to_text_tab([_g(0.0), _g(0.1)], bpm=120, grid=8)
-    assert "割当不可の音" in out
+    assert _fret_cols(out, row=0) == [0, 1]
 
 
 def _bass_row(text):
@@ -726,3 +732,72 @@ def test_bar_with_unplayable_note_is_not_rest():
     notes = [TabNote(0.0, 28, 0, 1), TabNote(8.0, 28, 0, 3)]
     out = to_text_tab(notes, unplayable=[Note(4.0, 0.1, 20)], bpm=120, max_width=1000)
     assert "小節休み" not in out  # 2小節目と4小節目は1小節ずつの空き
+
+
+# --- 順番に弾く音が和音に見えないようにする ---
+
+
+def _sequential(*starts):
+    """開始時刻ごとに、E弦→A弦→D弦 と弦を変えた開放弦の音。"""
+    return [TabNote(t, 28 + 5 * i, i, 0) for i, t in enumerate(starts)]
+
+
+def test_later_note_in_same_column_moves_to_next_column():
+    out = to_text_tab([TabNote(0.0, 31, 0, 3), TabNote(0.06, 35, 1, 2)], bpm=120, grid=16)
+    assert _fret_cols(out, row=3) == [0]
+    assert _fret_cols(out, row=2) == [1]
+    assert "省いた音" not in out
+
+
+# (0.06, 0.07) は単独で量子化すると別の列になる組み合わせ
+@pytest.mark.parametrize("starts", [(0.0, 0.02), (1.0, 1.02), (0.06, 0.07)])
+def test_notes_within_chord_tolerance_share_a_column(starts):
+    out = to_text_tab(_sequential(*starts), bpm=120)
+    assert _fret_cols(out, row=3) == _fret_cols(out, row=2)
+
+
+def test_note_that_does_not_fit_is_omitted_without_moving_others():
+    # 0.06秒の次の列には 0.125秒の音がある
+    out = to_text_tab(_sequential(0.0, 0.06, 0.125), bpm=120)
+    assert _fret_cols(out, row=3) == [0]
+    assert _fret_cols(out, row=2) == []
+    assert _fret_cols(out, row=1) == [1]
+    assert "# 同じ列に収まらず省いた音（--grid や --bpm を確認してください）:\n#   0.06秒 MIDI 33\n" in out
+
+
+def test_third_note_in_same_column_is_omitted():
+    out = to_text_tab(_sequential(0.0, 0.03, 0.06), bpm=120)
+    assert _fret_cols(out, row=2) == [1]
+    assert "0.06秒 MIDI 38" in out
+
+
+@pytest.mark.parametrize("show_duration", [False, True])
+def test_shift_across_bar_line_adds_bar_and_matches_bar_numbers(show_duration):
+    starts = [1.85, 1.91]  # どちらも 4/4 の1小節目の最後の列に丸まる
+    out = to_text_tab(_sequential(*starts), bpm=120, max_width=200, show_duration=show_duration)
+    assert number_lines(out)[0].split() == ["1", "2"]
+    assert _fret_cols(out, row=3) == [15]
+    assert _fret_cols(out, row=2) == [16]
+    assert note_bar_numbers(starts, 120) == [1, 2]
+    assert note_bar_numbers([1.91], 120, all_starts=starts) == [2]
+
+
+def test_collapsed_rests_use_shifted_column():
+    # 2音目は、ずらした先の小節に表示される
+    out = to_text_tab(_sequential(5.85, 5.91), bpm=120, max_width=200)
+    assert out.splitlines()[1] == "(2小節休み)"
+    assert number_lines(out)[-1].split() == ["3", "4"]
+
+
+def test_duration_starts_from_shifted_column():
+    notes = [_long(0.0, 0.1, 0, 1), _long(0.06, 0.375, 1, 3, 33)]
+    row = rows(to_text_tab(notes, bpm=120, show_duration=True))[2]
+    assert row.startswith("A|.-3=====")
+
+
+def test_column_shift_does_not_change_midi():
+    from bass_tab.export import to_midi_bytes
+
+    notes = [Note(0.0, 0.1, 31), Note(0.06, 0.1, 35)]
+    div, _, got = _read_smf(to_midi_bytes(notes, 120.0))
+    assert [on for on, _, _ in got] == [0, round(0.06 * 2 * div)]

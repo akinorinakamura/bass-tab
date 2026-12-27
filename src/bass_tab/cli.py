@@ -1529,7 +1529,11 @@ def _verify(args) -> int:
             beats_per_bar,
             beat_unit,
             grid=args.grid,
-            all_starts=[n.start for n in notes],
+            # TAB に置かれる音だけを渡す（弾けない音は列を使わないので、小節番号がずれないようにする）
+            all_starts=[
+                a.note.start
+                for a in assign_fingering(notes, tuning=tuning, max_fret=max_fret, max_span=args.max_span).assignments
+            ],
         )
         lines = [VERIFY_FOUND.format(count=len(problems))]
         for bar, p in zip(bars, problems):
