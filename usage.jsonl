@@ -699,3 +699,4 @@
 {"kind": "merge", "pr": 291, "title": "[agent] #274 [指摘] --from-notesで--fold-octaveが効かない", "run": "https://github.com/akinorinakamura/bass-tab/actions/runs/52069628445", "ts": "2026-12-27T06:37:48Z"}
 {"kind": "usage", "role": "developer", "cost": 0.3580656, "tokens": 63209, "turns": 18, "ok": true, "limit_hit": false, "subtype": "success", "ref": "issue#275", "run": "https://github.com/akinorinakamura/bass-tab/actions/runs/52069628445", "ts": "2026-12-27T06:39:08Z"}
 {"kind": "usage", "role": "reviewer", "cost": 0.23036920000000002, "tokens": 47542, "turns": 9, "ok": true, "limit_hit": false, "subtype": "success", "ref": "issue#275", "run": "https://github.com/akinorinakamura/bass-tab/actions/runs/52069628445", "ts": "2026-12-27T06:39:53Z"}
+{"kind": "merge", "pr": 292, "title": "[agent] #275 [指摘] FLAC/OGG入力で壊れたbass.wavが残る", "run": "https://github.com/akinorinakamura/bass-tab/actions/runs/52069628445", "ts": "2026-12-27T06:40:06Z"}
