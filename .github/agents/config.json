@@ -2,8 +2,8 @@
   "_readme": "金額はすべて claude CLI が報告する『API換算コスト(USD)』。Proの実際の枠とは単位が違うので、README の『キャリブレーション』で weekly_usd / window_5h_usd を調整する。",
 
   "budget": {
-    "weekly_usd": 40.0,
-    "window_5h_usd": 8.0,
+    "weekly_usd": 1000.0,
+    "window_5h_usd": 200.0,
     "target_ratio": 0.9,
     "pause_minutes_on_limit": 60
   },
@@ -16,8 +16,8 @@
   },
 
   "pipeline": {
-    "issues_per_run": 2,
-    "max_open_prs": 4,
+    "issues_per_run": 4,
+    "max_open_prs": 6,
     "max_review_rounds": 2,
     "test_command": "python -m pytest -q -m \"not slow\"",
     "test_timeout_min": 15,
@@ -32,8 +32,8 @@
   },
 
   "proposals": {
-    "per_run": 3,
-    "max_open": 8
+    "per_run": 5,
+    "max_open": 12
   },
 
   "auto_approve": {
@@ -42,14 +42,14 @@
     "labels": ["proposal", "audit"],
     "sizes": ["S", "M"],
     "skip_severities": [],
-    "max_per_day": 20,
+    "max_per_day": 60,
     "owner_issues": true
   },
 
   "refill": {
     "_readme": "実装待ちが空になったら、その場で C（提案）と B（監査）を交互に走らせて補充する。1件も出なかったら cooldown の間は休む。",
     "enabled": true,
-    "cooldown_hours_when_empty": 6
+    "cooldown_hours_when_empty": 2
   },
 
   "auto_merge": {
