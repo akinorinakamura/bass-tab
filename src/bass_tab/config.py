@@ -65,8 +65,9 @@ def load_config(path: Path) -> dict:
             raise ConfigError(f"設定ファイルが見つかりません（通常のファイルではありません）: {path}")
         if path.stat().st_size > MAX_CONFIG_BYTES:
             raise ConfigError(f"設定ファイルが大きすぎます（{MAX_CONFIG_BYTES // 1024} KB 以下にしてください）: {path}")
-        with path.open("rb") as f:
-            values = tomllib.load(f)
+        values = tomllib.loads(path.read_bytes().decode("utf-8-sig"))  # BOM付きも読む
+    except UnicodeDecodeError as e:
+        raise ConfigError(f"設定ファイル {path} を UTF-8 として読めません: {e}") from None
     except tomllib.TOMLDecodeError as e:
         raise ConfigError(f"設定ファイル {path} の書き方が不正です: {e}") from None
     except OSError as e:
