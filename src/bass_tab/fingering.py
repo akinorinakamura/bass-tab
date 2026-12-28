@@ -33,7 +33,8 @@ POSITION_SHIFT_THRESHOLD = 5
 # 警告（find_hard_passages）の既定値。実曲で見直しやすいよう定数にしてある
 HARD_SHIFT_THRESHOLD = POSITION_SHIFT_THRESHOLD
 HARD_CHORD_SPAN = MAX_CHORD_SPAN
-# 押弦の音が途切れてからこの秒数以上あけば、大きな移動でも警告しない（移動する余裕がある）
+# 押弦の音が途切れてからこの秒数以上あけば、手を移動する余裕があるとみなす
+# （運指の割り当てで移動コストを数えず、大きな移動でも警告しない）
 HARD_SHIFT_REST_SECONDS = 1.0
 
 
@@ -97,6 +98,12 @@ def _positions(
     return [group for group in groups if group[2]]
 
 
+def _is_rest(prev_end: float, start: float, rest_seconds: float) -> bool:
+    """直前の押弦の終了から次の押弦の開始まで、rest_seconds 以上あくか。"""
+    # 時刻の引き算の丸め誤差で、ちょうど rest_seconds の空きを取りこぼさないようにする
+    return start - prev_end >= rest_seconds - 1e-6
+
+
 @dataclass(frozen=True)
 class HardPassage:
     start: float  # 該当箇所の開始時刻（秒）
@@ -125,8 +132,7 @@ def find_hard_passages(
         if span > max_span:
             result.append(HardPassage(start=start, kind="span", amount=span))
         pos = sum(frets) / len(frets)
-        # 時刻の引き算の丸め誤差で、ちょうど rest_seconds の空きを取りこぼさないようにする
-        rested = start - prev_end >= rest_seconds - 1e-6
+        rested = _is_rest(prev_end, start, rest_seconds)
         if prev is not None and not rested and abs(pos - prev) > shift_threshold:
             result.append(HardPassage(start=start, kind="shift", amount=round(abs(pos - prev))))
         prev = pos
@@ -271,44 +277,57 @@ def _hand_positions(option: Option) -> list[int]:
     return list(range(low, high + 1)) if low <= high else [high]
 
 
-# (累積コスト(コスト, フレット合計), 手の位置, 弦の位置, 直前の状態index, 候補index)
-_State = tuple[tuple[float, int], "int | None", "float | None", int, int]
+# (累積コスト(コスト, フレット合計), 手の位置, 弦の位置, 直前の状態index, 候補index, 押弦の終了時刻)
+_State = tuple[tuple[float, int], "int | None", "float | None", int, int, "float | None"]
 
 
-def _viterbi(options: list[list[Option]]) -> list[int]:
+def _viterbi(groups: list[list[Note]], options: list[list[Option]]) -> list[int]:
     """各グループの候補から、曲全体のコスト合計が最小になる並びを選ぶ。
 
     返り値は各グループで選んだ候補の index。options の各要素は空でないこと。
-    状態は (候補, 手の位置) で、開放弦のみの候補は直前の手の位置を引き継ぐ。
-    手の位置はフレット数以下なので、状態数は音数に比例する。
+    groups は options と同じ順の同時発音グループ（時刻の参照に使う）。
+    直前の押弦の終了から HARD_SHIFT_REST_SECONDS 以上あく場合は、手の移動を数えない。
+
+    状態は (候補, 手の位置) で、開放弦のみの候補は直前の手の位置と押弦の終了時刻を
+    引き継ぐ（この場合は終了時刻ごとに状態を分ける）。引き継ぐ終了時刻の種類は
+    直前の押弦グループの候補の数以下なので、状態数は音数に比例する。
     """
-    prev_states: list[_State] = [((0, 0), None, None, -1, -1)]
+    prev_states: list[_State] = [((0, 0), None, None, -1, -1, None)]
     history: list[list[_State]] = []
-    for opts in options:
+    for group, opts in zip(groups, options):
         cur: list[_State] = []
         for oi, opt in enumerate(opts):
             combo = tuple(opt.values())
             string = _mean_string(combo)
             own_cost, fretsum = _cost(combo)
+            start = min(group[i].start for i in opt)
+            end = max(
+                (group[i].start + group[i].duration for i, (_, f) in opt.items() if f > 0),
+                default=None,
+            )
             hands: list[int | None] = list(_hand_positions(opt))
             carried = not hands
             if carried:
                 hands = list(dict.fromkeys(state[1] for state in prev_states))
             for hand in hands:
-                best = None
-                for pi, (total, phand, pstring, _, _) in enumerate(prev_states):
+                # 押弦の終了時刻ごとの最良の状態（押弦する候補では終了時刻は1つ）
+                best: dict[float | None, _State] = {}
+                for pi, (total, phand, pstring, _, _, pend) in enumerate(prev_states):
                     if carried and phand != hand:
                         continue
                     cost = own_cost
-                    # まだ押弦していない（None）間は、手の移動を数えない
-                    if hand is not None and phand is not None:
+                    rested = pend is not None and _is_rest(pend, start, HARD_SHIFT_REST_SECONDS)
+                    # まだ押弦していない（None）間と、休みの後は、手の移動を数えない
+                    if hand is not None and phand is not None and not rested:
                         cost += SHIFT_COST * abs(hand - phand)
                     if pstring is not None:
                         cost += STRING_CHANGE_COST * abs(string - pstring)
                     acc = (total[0] + cost, total[1] + fretsum)
-                    if best is None or acc < best[0]:
-                        best = (acc, hand, string, pi, oi)
-                cur.append(best)
+                    state_end = pend if carried else end
+                    if state_end not in best or acc < best[state_end][0]:
+                        best[state_end] = (acc, hand, string, pi, oi, state_end)
+                # 後段の同点では、これまでどおり直前の状態が先のものが選ばれる順に並べる
+                cur += sorted(best.values(), key=lambda state: (state[0], state[3]))
         history.append(cur)
         prev_states = cur
     k = min(range(len(prev_states)), key=lambda i: prev_states[i][0])
@@ -333,6 +352,7 @@ def assign_fingering(
 
     左手の移動（HAND_SPAN フレットの範囲内は移動なし）、弦移動、押弦の高さのコストの
     合計が曲全体で最小になる候補を、動的計画法（Viterbi）で選ぶ。
+    押弦の音が HARD_SHIFT_REST_SECONDS 以上途切れた後は、左手の移動を数えない。
     出せない音は例外にせず ``unplayable`` に入れる。
     ``tuning`` は低い弦から高い弦の順（昇順）の開放弦 MIDI 番号。
     弦番号は 1 = 最も高い弦。
@@ -365,7 +385,7 @@ def assign_fingering(
         else:
             result.unplayable += group
 
-    for group, opts, pick in zip(playable_groups, options, _viterbi(options)):
+    for group, opts, pick in zip(playable_groups, options, _viterbi(playable_groups, options)):
         chosen = opts[pick]
         for idx, (s, f) in sorted(chosen.items()):
             result.assignments.append(Assignment(group[idx], n_strings - s, f))
