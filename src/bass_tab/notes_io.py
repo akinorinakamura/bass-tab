@@ -180,7 +180,7 @@ def parse_notes_json(text: str) -> NotesDocument:
 
 def read_notes_json(path: Path) -> NotesDocument:
     try:
-        text = Path(path).read_text(encoding="utf-8")
+        text = Path(path).read_text(encoding="utf-8-sig")  # BOM付きも読む
     except (OSError, UnicodeDecodeError) as e:
         raise InputValidationError(f"ノートJSONを読めません: {e}") from None
     return parse_notes_json(text)

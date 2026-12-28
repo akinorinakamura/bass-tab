@@ -291,7 +291,7 @@ def read_notes_csv(path: Path) -> list[Note]:
     mismatches: list[str] = []  # 表示する行だけを持つ
     mismatch_count = 0
     try:
-        with open(path, encoding="utf-8", newline="") as f:
+        with open(path, encoding="utf-8-sig", newline="") as f:  # Excel などが付ける BOM を許す
             reader = csv.DictReader(f)
             if not reader.fieldnames:
                 raise InputValidationError("ノートCSVが空です（1行目に start,end,midi のヘッダが必要です）")
