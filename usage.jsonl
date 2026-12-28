@@ -1,6 +1,3 @@
-{"kind": "refill", "mode": "propose", "created": 0, "run": "https://github.com/akinorinakamura/bass-tab/actions/runs/49158518450", "ts": "2026-12-13T20:16:54Z"}
-{"kind": "refill", "mode": "audit", "created": 0, "run": "https://github.com/akinorinakamura/bass-tab/actions/runs/49197422227", "ts": "2026-12-14T02:18:07Z"}
-{"kind": "refill", "mode": "propose", "created": 0, "run": "https://github.com/akinorinakamura/bass-tab/actions/runs/49242957518", "ts": "2026-12-14T08:19:25Z"}
 {"kind": "usage", "role": "developer", "cost": 0.0927086, "tokens": 18127, "turns": 8, "ok": true, "limit_hit": false, "subtype": "success", "ref": "issue#22", "run": "https://github.com/akinorinakamura/bass-tab/actions/runs/49271629499", "ts": "2026-12-14T11:06:07Z"}
 {"kind": "usage", "role": "reviewer", "cost": 0.0701504, "tokens": 14927, "turns": 2, "ok": true, "limit_hit": false, "subtype": "success", "ref": "issue#22", "run": "https://github.com/akinorinakamura/bass-tab/actions/runs/49271629499", "ts": "2026-12-14T11:06:22Z"}
 {"kind": "merge", "pr": 59, "title": "[agent] #22 [指摘] --max-size-mb の不正値で未処理例外が出る", "run": "https://github.com/akinorinakamura/bass-tab/actions/runs/49271629499", "ts": "2026-12-14T11:06:38Z"}
@@ -654,3 +651,4 @@
 {"kind": "usage", "role": "developer", "cost": 0.4398626, "tokens": 81057, "turns": 18, "ok": true, "limit_hit": false, "subtype": "success", "ref": "issue#304", "run": "https://github.com/akinorinakamura/bass-tab/actions/runs/52127365160", "ts": "2026-12-27T15:10:23Z"}
 {"kind": "usage", "role": "reviewer", "cost": 0.1985656, "tokens": 37231, "turns": 7, "ok": true, "limit_hit": false, "subtype": "success", "ref": "issue#304", "run": "https://github.com/akinorinakamura/bass-tab/actions/runs/52127365160", "ts": "2026-12-27T15:11:16Z"}
 {"kind": "merge", "pr": 307, "title": "[agent] #304 [提案] 3連系などgridが合わない曲を知らせる", "run": "https://github.com/akinorinakamura/bass-tab/actions/runs/52127365160", "ts": "2026-12-27T15:11:31Z"}
+{"kind": "usage", "role": "proposer", "cost": 0.7014898, "tokens": 159737, "turns": 16, "ok": true, "limit_hit": false, "subtype": "success", "ref": "propose", "run": "https://github.com/akinorinakamura/bass-tab/actions/runs/52258897716", "ts": "2026-12-28T08:42:45Z"}
