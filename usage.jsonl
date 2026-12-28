@@ -544,3 +544,4 @@
 {"kind": "merge", "pr": 311, "title": "[agent] #308 [提案] 音の長さ表示をCLIから使えるようにする", "run": "https://github.com/akinorinakamura/bass-tab/actions/runs/52350598980", "ts": "2026-12-28T17:47:39Z"}
 {"kind": "usage", "role": "developer", "cost": 0.39283589999999996, "tokens": 75604, "turns": 22, "ok": true, "limit_hit": false, "subtype": "success", "ref": "issue#309", "run": "https://github.com/akinorinakamura/bass-tab/actions/runs/52350598980", "ts": "2026-12-28T17:48:57Z"}
 {"kind": "usage", "role": "reviewer", "cost": 0.16509420000000002, "tokens": 34409, "turns": 4, "ok": true, "limit_hit": false, "subtype": "success", "ref": "issue#309", "run": "https://github.com/akinorinakamura/bass-tab/actions/runs/52350598980", "ts": "2026-12-28T17:49:36Z"}
+{"kind": "merge", "pr": 312, "title": "[agent] #309 [提案] 省いた音を小節番号と音名で表示", "run": "https://github.com/akinorinakamura/bass-tab/actions/runs/52350598980", "ts": "2026-12-28T17:49:51Z"}
