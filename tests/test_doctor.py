@@ -1,8 +1,11 @@
 """bass-tab doctor のテスト。モデルや音源処理は呼ばれない。"""
+import importlib.metadata
 import re
 import tomllib
 from pathlib import Path
 from unittest import mock
+
+import pytest
 
 from bass_tab import cli, doctor
 
@@ -103,6 +106,38 @@ def test_dependency_list_matches_pyproject_extras():
     listed = {d.package for d in doctor.DEPENDENCIES if d.package}
     assert listed == extras
     assert all(d.package for d in doctor.DEPENDENCIES if d.kind == "module")
+
+
+@pytest.mark.parametrize("name", ["torch", "torchaudio"])
+@pytest.mark.parametrize("version,ok", [("2.8.0", True), ("2.8.0+cpu", True), ("2.9.0", False), ("2.10.1+cu128", False)])
+def test_torch_version_limit(name, version, ok):
+    results = doctor.run_checks(_all_found, _which_found, get_version=lambda p: version if p == name else "2.8.0")
+    report = doctor.format_report(results)
+    assert not doctor.has_missing_required(results)
+    assert (f"× {name} {version}（未対応の版）" in report) is not ok
+    assert (f"○ {name}（" in report) is ok
+
+
+@pytest.mark.parametrize("name", ["torch", "torchaudio", "soundfile"])
+def test_missing_separation_part_is_reported(name):
+    report = doctor.format_report(doctor.run_checks(_finder_missing(name), _which_found))
+    assert f"× {name}（" in report
+
+
+def test_unknown_torch_version_is_not_rejected():
+    def no_metadata(package):
+        raise importlib.metadata.PackageNotFoundError(package)
+
+    results = doctor.run_checks(_all_found, _which_found, get_version=no_metadata)
+    assert all(r.ok for r in results)
+
+
+def test_torch_limit_matches_pyproject_and_readme():
+    limit = ".".join(map(str, doctor.TORCH_BELOW))
+    specs = [f"torch<{limit}", f"torchaudio<{limit}"]
+    assert set(specs) <= set(_extras()["ml"])
+    readme = (ROOT / "README.md").read_text(encoding="utf-8")
+    assert f'pip install "{specs[0]}" "{specs[1]}" --index-url' in readme
 
 
 def test_readme_mentions_doctor():

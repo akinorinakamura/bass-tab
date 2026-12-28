@@ -7,7 +7,9 @@ dependencies = []
 
 [project.optional-dependencies]
 # 重いモデル群。CIには入れない（テストはモックで行う）
-ml = ["numpy", "demucs", "librosa", "pretty_midi"]
+# torchaudio 2.9 以降の save は torchcodec が必要で、Demucs が bass.wav を書けないため 2.9 未満に固定。
+# 2.9 未満の save は soundfile を使える
+ml = ["numpy", "demucs", "torch<2.9", "torchaudio<2.9", "soundfile", "librosa", "pretty_midi"]
 # --engine basic-pitch を使う場合だけ追加する。tensorflow が numpy 2 に未対応なので numpy<2 に固定
 basic-pitch = ["numpy<2", "basic-pitch"]
 
