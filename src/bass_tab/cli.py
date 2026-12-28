@@ -29,6 +29,7 @@ from .audio_input import (
     write_output_atomic,
 )
 from .config import ConfigError, load_settings
+from .evaluate import DEFAULT_TOLERANCE_SEC, compare_notes
 from .grid_check import suggest_grid
 from .debug_output import (
     MAX_NOTE_TIME_SEC,
@@ -137,6 +138,15 @@ VERIFY_DETAILS = {
     PROBLEM_UNPRESSABLE: "同時に押さえられない音 {name}（MIDI {midi}）",
     PROBLEM_SHIFT: "大きなポジション移動（約 {amount} フレット）",
 }
+
+COMPARE_REPORT = """正解 {reference} 件 / 検出 {detected} 件（許容差 {tolerance_ms:g}ms）
+  一致: {matched} 件
+  オクターブ違い: {octave} 件
+  その他の音程違い: {pitch} 件
+  見逃し: {missed} 件
+  余分: {extra} 件
+適合率: {precision:.1%}
+再現率: {recall:.1%}"""
 
 WARNING_UNKNOWN_DURATION = (
     "警告: 音源の長さを調べられないため、再生時間の上限は検査していません（soundfile が必要です）"
@@ -1605,6 +1615,62 @@ def _run_verify(argv: list[str]) -> int:
         return e.code
 
 
+def build_compare_parser() -> argparse.ArgumentParser:
+    parser = argparse.ArgumentParser(
+        prog="bass-tab compare",
+        description="正解のノートCSV/JSONと検出結果を比べて、精度（適合率・再現率）を表示する",
+    )
+    parser.add_argument("reference", help="正解のノートCSV/JSON（手直ししたもの）")
+    parser.add_argument("detected", help="検出結果のノートCSV/JSON（notes_clean.csv 等）")
+    parser.add_argument(
+        "--tolerance",
+        type=_non_negative_finite_float,
+        default=DEFAULT_TOLERANCE_SEC * 1000,
+        metavar="MS",
+        help="同じ音とみなす開始時刻の差の上限（ミリ秒、0 以上。既定: %(default)g）",
+    )
+    return parser
+
+
+def _read_compare_notes(label: str, name: str) -> tuple[Path, list]:
+    """比較するノートファイルを読み、(解決済みパス, ノート列) を返す。不正なら _Exit。"""
+    try:
+        path = validate_notes_path(name)
+        notes = read_notes_json(path).notes if _is_notes_json(path) else read_notes_csv(path)
+    except InputValidationError as e:
+        raise _fail(f"{label}ファイル: {e}", EXIT_INPUT_FILE) from None
+    return path, notes
+
+
+def _compare(args) -> None:
+    """2つのノートファイルを比べて、結果を標準出力に出す。失敗時は _Exit。"""
+    path, reference = _read_compare_notes("正解", args.reference)
+    _, detected = _read_compare_notes("検出", args.detected)
+    result = compare_notes(reference, detected, args.tolerance / 1000)
+    report = COMPARE_REPORT.format(
+        reference=result.reference_count,
+        detected=result.detected_count,
+        tolerance_ms=args.tolerance,
+        matched=result.matched,
+        octave=result.octave_errors,
+        pitch=result.pitch_errors,
+        missed=result.missed,
+        extra=result.extra,
+        precision=result.precision,
+        recall=result.recall,
+    )
+    _write_output(report, _Inputs(path, None, None, None, ""), args)
+
+
+def _run_compare(argv: list[str]) -> int:
+    args = build_compare_parser().parse_args(argv)
+    try:
+        _compare(args)
+    except _Exit as e:
+        return e.code
+    return 0
+
+
 def _run(argv: list[str] | None, stack: contextlib.ExitStack) -> int:
     if argv is None:
         argv = sys.argv[1:]
@@ -1612,6 +1678,8 @@ def _run(argv: list[str] | None, stack: contextlib.ExitStack) -> int:
         return _run_doctor()
     if argv[:1] == ["verify"]:  # サブコマンド。モデルは読み込まない
         return _run_verify(argv[1:])
+    if argv[:1] == ["compare"]:  # サブコマンド。モデルは読み込まない
+        return _run_compare(argv[1:])
     parser = build_parser()
     args = parser.parse_args(argv)
     if not args.input and not args.from_notes:
