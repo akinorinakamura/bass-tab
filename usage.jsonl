@@ -652,3 +652,4 @@
 {"kind": "usage", "role": "reviewer", "cost": 0.1985656, "tokens": 37231, "turns": 7, "ok": true, "limit_hit": false, "subtype": "success", "ref": "issue#304", "run": "https://github.com/akinorinakamura/bass-tab/actions/runs/52127365160", "ts": "2026-12-27T15:11:16Z"}
 {"kind": "merge", "pr": 307, "title": "[agent] #304 [提案] 3連系などgridが合わない曲を知らせる", "run": "https://github.com/akinorinakamura/bass-tab/actions/runs/52127365160", "ts": "2026-12-27T15:11:31Z"}
 {"kind": "usage", "role": "proposer", "cost": 0.7014898, "tokens": 159737, "turns": 16, "ok": true, "limit_hit": false, "subtype": "success", "ref": "propose", "run": "https://github.com/akinorinakamura/bass-tab/actions/runs/52258897716", "ts": "2026-12-28T08:42:45Z"}
+{"kind": "auto_approve", "issue": 308, "run": "https://github.com/akinorinakamura/bass-tab/actions/runs/52258897716", "ts": "2026-12-28T08:42:51Z"}
