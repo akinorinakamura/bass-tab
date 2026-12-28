@@ -506,6 +506,7 @@ class PipelineConfig:
     quiet: bool = False
     timestamps: bool = False  # True のとき、テキストTABの各段に時刻を付ける
     start_sec: float = 0.0  # 区間の切り出し位置（秒）。時刻表示を元の音源の時刻にするために使う
+    show_duration: bool = False  # True のとき、テキストTABの2列以上の音の後ろに「=」を付ける
 
 
 @dataclass
@@ -705,6 +706,12 @@ def build_parser() -> argparse.ArgumentParser:
         "--timestamps",
         action="store_true",
         help="テキストTABの各段の上に、その段の先頭小節の時刻（m:ss）を表示する。--start を指定したときは元の音源の時刻",
+    )
+    parser.add_argument(
+        "--show-duration",
+        action="store_true",
+        help="テキストTABで、2列以上の長さの音の後ろに「=」を付ける（同じ弦の次の音の手前まで）。"
+        "長さは検出結果によるため、減衰の大きい音は実際の演奏より短くなることがある",
     )
     parser.add_argument(
         "--mono",
@@ -908,6 +915,7 @@ def _build_config(args) -> PipelineConfig:
         quiet=args.quiet,
         timestamps=args.timestamps,
         start_sec=args.start or 0.0,
+        show_duration=args.show_duration,
     )
 
 
@@ -1155,6 +1163,7 @@ def run_pipeline(
             collapse_rests=config.collapse_rests,
             timestamps=config.timestamps,
             time_origin=config.start_sec,
+            show_duration=config.show_duration,
             **export_kwargs,
         )
         if config.midi_output:
