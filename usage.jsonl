@@ -547,3 +547,4 @@
 {"kind": "merge", "pr": 312, "title": "[agent] #309 [提案] 省いた音を小節番号と音名で表示", "run": "https://github.com/akinorinakamura/bass-tab/actions/runs/52350598980", "ts": "2026-12-28T17:49:51Z"}
 {"kind": "usage", "role": "developer", "cost": 0.4927578, "tokens": 91704, "turns": 18, "ok": true, "limit_hit": false, "subtype": "success", "ref": "issue#310", "run": "https://github.com/akinorinakamura/bass-tab/actions/runs/52351495939", "ts": "2026-12-28T17:52:50Z"}
 {"kind": "usage", "role": "reviewer", "cost": 0.2064814, "tokens": 42745, "turns": 6, "ok": true, "limit_hit": false, "subtype": "success", "ref": "issue#310", "run": "https://github.com/akinorinakamura/bass-tab/actions/runs/52351495939", "ts": "2026-12-28T17:53:34Z"}
+{"kind": "merge", "pr": 313, "title": "[agent] #310 [提案] 正解ノートと比べて精度を測る compare", "run": "https://github.com/akinorinakamura/bass-tab/actions/runs/52351495939", "ts": "2026-12-28T17:53:52Z"}
