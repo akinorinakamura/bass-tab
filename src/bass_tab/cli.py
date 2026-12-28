@@ -7,7 +7,9 @@ from pathlib import Path
 import math
 import os
 import re
+import signal
 import sys
+import threading
 import time
 
 from . import __version__
@@ -104,6 +106,9 @@ EXIT_VERIFY_PROBLEMS = 7  # verify: 弾けない音・大きな移動が見つ�
 EXIT_INTERRUPTED = 130  # Ctrl+C（128 + SIGINT）
 
 MESSAGE_INTERRUPTED = "中断しました"
+
+# 例外に変換して後片付けを通すシグナル。SIGHUP は Windows にはない
+TERMINATION_SIGNAL_NAMES = ("SIGTERM", "SIGHUP")
 
 # 進捗メッセージ（標準エラー出力に出す。文言はここにまとめる）
 PROGRESS_VALIDATE_START = "[1/6] 入力を検証しています..."
@@ -363,11 +368,58 @@ def _make_notify(quiet: bool):
     return notify
 
 
+class _Terminated(BaseException):
+    """終了シグナルを受けた。途中の except Exception に捕まらないよう BaseException にする。"""
+
+    def __init__(self, signum: int):
+        super().__init__(signum)
+        self.signum = signum
+
+
+@contextlib.contextmanager
+def _termination_signals():
+    """ブロック内で受けた SIGTERM / SIGHUP を _Terminated にする。抜けるときに元のハンドラへ戻す。
+
+    無視されているシグナル（nohup の SIGHUP など）は上書きしない。
+    ハンドラはメインスレッドでしか登録できないので、それ以外では何もしない。
+    """
+    received = False
+    previous = {}
+
+    def handler(signum, frame):
+        nonlocal received
+        if not received:  # 2回目以降は無視して、後片付けを中断させない
+            received = True
+            raise _Terminated(signum)
+
+    try:
+        if threading.current_thread() is threading.main_thread():
+            for name in TERMINATION_SIGNAL_NAMES:
+                signum = getattr(signal, name, None)
+                if signum is None:
+                    continue
+                current = signal.getsignal(signum)
+                # None は Python 以外が登録したハンドラ。元に戻せないので触らない
+                if current is None or current == signal.SIG_IGN:
+                    continue
+                previous[signum] = current
+                signal.signal(signum, handler)
+        yield
+    finally:
+        for signum, old_handler in previous.items():
+            signal.signal(signum, old_handler)
+
+
 def main(argv: list[str] | None = None) -> int:
     # 区間の切り出しで作る一時ファイルは、成功・失敗とも with を抜ける時に削除される
     try:
-        with contextlib.ExitStack() as stack:
+        with _termination_signals(), contextlib.ExitStack() as stack:
             return _run(argv, stack)
+    except _Terminated as e:
+        # SIGTERM / SIGHUP。一時ファイルは削除済み。端末が閉じた後は書けないことがある
+        with contextlib.suppress(OSError):
+            print(MESSAGE_INTERRUPTED, file=sys.stderr)
+        return 128 + e.signum
     except KeyboardInterrupt:
         # Ctrl+C。with と各処理の finally で一時ファイルは削除済み。トレースバックは出さない
         print(MESSAGE_INTERRUPTED, file=sys.stderr)
