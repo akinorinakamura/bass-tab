@@ -19,7 +19,7 @@ MP3 の読み込みには、libsndfile 1.1 以上を使う `soundfile` が必要
 音源を渡すと、ベースを分離して音程を検出し、テキストのTAB譜を作ります。
 `-o` を省略すると標準出力に出ます。進捗は標準エラー出力に出ます。
 
-初めて使うときは、`bass-tab doctor` で必要な依存（numpy・librosa・demucs・ffmpeg など）が揃っているかを確認できます（モデルのダウンロードや音源処理は行いません）。
+初めて使うときは、`bass-tab doctor` で必要な依存（numpy・librosa・demucs・torch・torchaudio・ffmpeg など）が揃っているか、torch / torchaudio が対応する版（2.9 未満）かを確認できます（モデルのダウンロードや音源処理は行いません）。
 
 ### ノートの検証（verify）
 
@@ -159,15 +159,23 @@ pip install -r requirements-dev.txt
 python -m pytest -q -m "not slow"
 ```
 
+実際の Demucs で分離を確認するテストは、下の「モデルを使う場合の導入手順」のあとに実行します（初回はモデルをダウンロードします。CIでは実行しません）。
+
+```bash
+python -m pytest -q -m slow tests/test_separate_real.py
+```
+
 ## モデルを使う場合の導入手順
 
 実際の音源を処理するには追加依存を入れます。既定の音程検出（pYIN）だけを使うか、Basic Pitch も使うかで手順が変わります。
+
+torch / torchaudio は **2.9 未満**を使います（`ml` の追加依存で指定しています）。2.9 以降は音声の保存に `torchcodec` が必要になり、分離した `bass.wav` を書き出せないためです。2.9 以降が入っている環境では、下の手順で入れ直してください。Python 3.14 以降には対応する版の torch がないため、`pip install -e ".[ml]"` 全体が失敗します（分離だけでなく、同時に入る librosa なども入りません）。**Python 3.12 を使ってください。**
 
 GPU がない環境では、どちらの場合も先に CPU 版の torch / torchaudio を入れます。
 
 ```bash
 # GPU がない場合のみ（先に実行）
-pip install torch torchaudio --index-url https://download.pytorch.org/whl/cpu
+pip install "torch<2.9" "torchaudio<2.9" --index-url https://download.pytorch.org/whl/cpu
 ```
 
 ### 既定の構成（pYIN、Python 3.12）
@@ -177,6 +185,7 @@ pip install -e ".[ml]"
 
 # 動作確認
 python -c "import demucs, librosa; print('OK')"
+bass-tab doctor
 ```
 
 ### Basic Pitch も使う場合（`--engine basic-pitch`、Python 3.11）
@@ -190,4 +199,5 @@ pip install -e ".[ml,basic-pitch]"
 
 # 動作確認
 python -c "import basic_pitch.inference, demucs, librosa; print('OK')"
+bass-tab doctor
 ```
