@@ -260,7 +260,8 @@ def _path_cost(path):
 
 
 def _dp_path(midis):
-    r = assign_fingering([n(m, i * 0.5) for i, m in enumerate(midis)])
+    # _path_cost は休みを考慮しないので、休み（1秒以上）ができない短い間隔で並べる
+    r = assign_fingering([n(m, i * 0.1, 0.1) for i, m in enumerate(midis)])
     return [(4 - a.string, a.fret) for a in r.assignments]
 
 
@@ -347,3 +348,37 @@ def test_max_span_too_small_falls_back_without_error():
 def test_max_span_rejects_invalid_value():
     with pytest.raises(ValueError):
         assign_fingering([n(40)], max_span=0)
+
+
+# --- 休みの後の運指 ---
+
+
+def _low_note_after_high(low_start, high_dur=0.5, between=()):
+    """MIDI 62 の後に MIDI 36 を鳴らしたときの、MIDI 36 の (弦, フレット)。"""
+    r = assign_fingering([n(62, 0.0, high_dur), *between, n(36, low_start)])
+    low = r.assignments[-1]
+    assert low.note.midi == 36
+    return (low.string, low.fret)
+
+
+@pytest.mark.parametrize(
+    ("low_start", "expected"),
+    [
+        (0.5, (4, 8)),  # 休みなし: 手の位置に近い E 弦
+        (1.49, (4, 8)),  # 休みが 1.0 秒未満
+        (1.5, (3, 3)),  # 休みがちょうど 1.0 秒: 低い位置の A 弦
+    ],
+)
+def test_rest_ignores_hand_shift(low_start, expected):
+    assert _low_note_after_high(low_start) == expected
+
+
+@pytest.mark.parametrize(("low_start", "expected"), [(1.4, (4, 8)), (1.5, (3, 3))])
+def test_open_note_does_not_affect_rest(low_start, expected):
+    # 間の開放弦（A1）は、休みの判定に影響しない
+    assert _low_note_after_high(low_start, between=[n(33, 0.8)]) == expected
+
+
+def test_rest_is_measured_from_end_of_last_fretted_note():
+    # 開始の差は1.5秒でも、押弦音が伸びていれば休みではない
+    assert _low_note_after_high(1.5, high_dur=1.0) == (4, 8)
