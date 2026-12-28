@@ -564,3 +564,4 @@
 {"kind": "merge", "pr": 318, "title": "[agent] #315 [指摘] BOM付きのノートCSV・JSONが読めない", "run": "https://github.com/akinorinakamura/bass-tab/actions/runs/52352626312", "ts": "2026-12-28T18:04:40Z"}
 {"kind": "usage", "role": "developer", "cost": 0.41929169999999993, "tokens": 71298, "turns": 24, "ok": true, "limit_hit": false, "subtype": "success", "ref": "issue#316", "run": "https://github.com/akinorinakamura/bass-tab/actions/runs/52354074482", "ts": "2026-12-28T18:08:29Z"}
 {"kind": "usage", "role": "reviewer", "cost": 0.2869507, "tokens": 57865, "turns": 10, "ok": true, "limit_hit": false, "subtype": "success", "ref": "issue#316", "run": "https://github.com/akinorinakamura/bass-tab/actions/runs/52354074482", "ts": "2026-12-28T18:09:33Z"}
+{"kind": "merge", "pr": 319, "title": "[agent] #316 [指摘] 強制終了で音源の一時ファイルが残る", "run": "https://github.com/akinorinakamura/bass-tab/actions/runs/52354074482", "ts": "2026-12-28T18:09:50Z"}
