@@ -106,3 +106,41 @@ def test_cli_invalid_tolerance(value):
     with pytest.raises(SystemExit) as e:
         cli.build_compare_parser().parse_args(["a.csv", "b.csv", "--tolerance", value])
     assert e.value.code == cli.EXIT_USAGE
+
+
+def test_result_has_pairs_and_leftovers():
+    detected = notes((0.0, 28), (0.5, 45), (1.0, 39), (3.0, 30))
+    result = compare_notes(REFERENCE, detected)
+    assert result.octave_pairs == ((REFERENCE[1], detected[1]),)
+    assert result.pitch_pairs == ((REFERENCE[2], detected[2]),)
+    assert result.missed_notes == (REFERENCE[3],)
+    assert result.extra_notes == (detected[3],)
+
+
+def test_cli_details(tmp_path, capsys):
+    reference = write_csv(tmp_path / "ref.csv", [(0.0, 28), (0.5, 33), (1.0, 38), (1.5, 43), (4.0, 28)])
+    # 入力順に依らず、開始時刻順（組は正解側の時刻）で並ぶ
+    detected = write_csv(tmp_path / "det.csv", [(3.0, 30), (1.02, 39), (0.52, 45), (0.0, 28), (4.0, 40)])
+
+    assert cli.main(["compare", reference, detected]) == 0
+    summary = capsys.readouterr().out
+    assert cli.main(["compare", reference, detected, "--details"]) == 0
+    out = capsys.readouterr().out
+
+    assert out.startswith(summary)
+    assert out[len(summary):].splitlines() == [
+        "違いの一覧（開始時刻順）:",
+        "  0.50秒 オクターブ違い: 正解 A1 / 検出 A2",
+        "  1.00秒 その他の音程違い: 正解 D2 / 検出 D#2",
+        "  1.50秒 見逃し: 正解 G2",
+        "  3.00秒 余分: 検出 F#1",
+        "  4.00秒 オクターブ違い: 正解 E1 / 検出 E2",
+    ]
+    assert "オクターブ違い: 2 件" in summary
+
+
+def test_cli_details_without_differences(tmp_path, capsys):
+    path = write_csv(tmp_path / "ref.csv", [(0.0, 28)])
+    assert cli.main(["compare", path, path, "--details"]) == 0
+    out = capsys.readouterr().out
+    assert out.endswith("再現率: 100.0%\n違いはありません\n")

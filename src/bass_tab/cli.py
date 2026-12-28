@@ -31,7 +31,7 @@ from .audio_input import (
     write_output_atomic,
 )
 from .config import ConfigError, load_settings
-from .evaluate import DEFAULT_TOLERANCE_SEC, compare_notes
+from .evaluate import DEFAULT_TOLERANCE_SEC, Comparison, compare_notes
 from .grid_check import suggest_grid
 from .debug_output import (
     MAX_NOTE_TIME_SEC,
@@ -152,6 +152,12 @@ COMPARE_REPORT = """正解 {reference} 件 / 検出 {detected} 件（許容差 {
   余分: {extra} 件
 適合率: {precision:.1%}
 再現率: {recall:.1%}"""
+COMPARE_DETAILS_HEADER = "違いの一覧（開始時刻順）:"
+COMPARE_DETAILS_NONE = "違いはありません"
+COMPARE_LINE_OCTAVE = "  {start:.2f}秒 オクターブ違い: 正解 {reference} / 検出 {detected}"
+COMPARE_LINE_PITCH = "  {start:.2f}秒 その他の音程違い: 正解 {reference} / 検出 {detected}"
+COMPARE_LINE_MISSED = "  {start:.2f}秒 見逃し: 正解 {reference}"
+COMPARE_LINE_EXTRA = "  {start:.2f}秒 余分: 検出 {detected}"
 
 WARNING_UNKNOWN_DURATION = (
     "警告: 音源の長さを調べられないため、再生時間の上限は検査していません（soundfile が必要です）"
@@ -1681,6 +1687,9 @@ def build_compare_parser() -> argparse.ArgumentParser:
         metavar="MS",
         help="同じ音とみなす開始時刻の差の上限（ミリ秒、0 以上。既定: %(default)g）",
     )
+    parser.add_argument(
+        "--details", action="store_true", help="違う音を開始時刻順に一覧表示する（秒数・種類・音名）"
+    )
     return parser
 
 
@@ -1692,6 +1701,28 @@ def _read_compare_notes(label: str, name: str) -> tuple[Path, list]:
     except InputValidationError as e:
         raise _fail(f"{label}ファイル: {e}", EXIT_INPUT_FILE) from None
     return path, notes
+
+
+def _format_compare_details(result: Comparison) -> str:
+    """違う音を開始時刻順の一覧にする。組の時刻は正解側の開始時刻を使う。"""
+    lines: list[tuple[float, str]] = []
+    for template, pairs in (
+        (COMPARE_LINE_OCTAVE, result.octave_pairs),
+        (COMPARE_LINE_PITCH, result.pitch_pairs),
+    ):
+        for ref, det in pairs:
+            names = {"reference": midi_to_note_name(ref.midi), "detected": midi_to_note_name(det.midi)}
+            lines.append((ref.start, template.format(start=ref.start, **names)))
+    for note in result.missed_notes:
+        name = midi_to_note_name(note.midi)
+        lines.append((note.start, COMPARE_LINE_MISSED.format(start=note.start, reference=name)))
+    for note in result.extra_notes:
+        name = midi_to_note_name(note.midi)
+        lines.append((note.start, COMPARE_LINE_EXTRA.format(start=note.start, detected=name)))
+    if not lines:
+        return COMPARE_DETAILS_NONE
+    lines.sort(key=lambda item: item[0])
+    return "\n".join([COMPARE_DETAILS_HEADER, *(line for _, line in lines)])
 
 
 def _compare(args) -> None:
@@ -1711,6 +1742,8 @@ def _compare(args) -> None:
         precision=result.precision,
         recall=result.recall,
     )
+    if args.details:
+        report = f"{report}\n{_format_compare_details(result)}"
     _write_output(report, _Inputs(path, None, None, None, ""), args)
 
 
