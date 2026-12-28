@@ -62,11 +62,13 @@ def test_exit_codes_are_documented():
     ]
     assert codes == [1, 2, 3, 4, 5]
     codes.append(cli.EXIT_VERIFY_PROBLEMS)
-    for code in [0, *codes, cli.EXIT_INTERRUPTED]:
+    # SIGHUP(1) と SIGTERM(15) で中断したときは 128+シグナル番号
+    codes += [129, cli.EXIT_INTERRUPTED, 143]
+    for code in [0, *codes]:
         assert re.search(rf"^\| {code} \|", README, re.MULTILINE), code
     # 表にある終了コードは、実装で定義したものだけ
     documented = {int(m) for m in re.findall(r"^\| (\d+) \|", README, re.MULTILINE)}
-    assert documented == {0, *codes, cli.EXIT_INTERRUPTED}
+    assert documented == {0, *codes}
 
 
 def test_readme_states_privacy_notes():
