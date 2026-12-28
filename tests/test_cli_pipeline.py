@@ -103,9 +103,9 @@ def test_flac_ogg_input_gives_same_tab_as_wav(wav, tmp_path, tmp_root, mocks, mo
     assert list(tmp_root.iterdir()) == []
 
 
-def test_flac_with_segment_is_rejected(tmp_path, tmp_root, mocks, capsys):
-    src = tmp_path / "song.flac"
-    src.write_bytes(b"fLaC" + b"\x00" * 64)
+def test_mp3_with_segment_is_rejected(tmp_path, tmp_root, mocks, capsys):
+    src = tmp_path / "song.mp3"
+    src.write_bytes(b"ID3\x04" + b"\x00" * 64)
     assert cli.main([str(src), "-o", str(tmp_path / "o.txt"), "--start", "0"]) == cli.EXIT_USAGE
     assert "WAV" in capsys.readouterr().err
 

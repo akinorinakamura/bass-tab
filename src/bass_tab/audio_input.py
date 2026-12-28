@@ -37,6 +37,14 @@ class InputValidationError(ValueError):
     """入力の検証に失敗したときの例外。メッセージはユーザーに見せる日本語。"""
 
 
+class TooLongError(InputValidationError):
+    """再生時間が上限を超えたときの例外。"""
+
+
+class MissingSoundFileError(InputValidationError):
+    """区間の切り出しに必要な soundfile が使えないときの例外。"""
+
+
 def _has_valid_wav_header(f) -> bool:
     """RIFF/WAVE のマジックと、fmt チャンクの形式コードを確認する。"""
     head = f.read(12)
@@ -291,7 +299,7 @@ def wav_duration_seconds(path: str | os.PathLike[str]) -> float:
 _UNKNOWN_DURATION_MSG = "音源の長さを調べられません（壊れているか、対応していない形式です）: {path}"
 
 
-_TOO_LONG_HINT = "--start / --end（WAVのみ）で区間を指定するか、--max-duration-min で上限を変えてください"
+_TOO_LONG_HINT = "--start / --end（WAV / FLAC / OGG のみ）で区間を指定するか、--max-duration-min で上限を変えてください"
 
 
 _UNREADABLE_MP3_MSG = (
@@ -340,15 +348,20 @@ def _mp3_frame_seconds(path: str | os.PathLike[str], limit: float) -> float:
     return seconds
 
 
-def _count_frames(soundfile,path: str, limit: float) -> int:
-    """先頭から順に読んでフレーム数を数える。limit を超えた時点で打ち切る。"""
+def _open_sequential(soundfile, path: str):
+    """シークせず先頭から順に読む SoundFile を開く。"""
 
     class SequentialSoundFile(soundfile.SoundFile):
         def seekable(self) -> bool:  # 長さ不明のファイルは、読むたびのシークが失敗し得る
             return False
 
+    return SequentialSoundFile(path)
+
+
+def _count_frames(soundfile,path: str, limit: float) -> int:
+    """先頭から順に読んでフレーム数を数える。limit を超えた時点で打ち切る。"""
     total = 0
-    with SequentialSoundFile(path) as f:
+    with _open_sequential(soundfile, path) as f:
         buffer = bytearray(65536 * f.channels * 2)  # int16
         while total <= limit:
             read = f.buffer_read_into(buffer, dtype="int16")
@@ -407,7 +420,7 @@ def audio_duration_seconds(path: str | os.PathLike[str], max_seconds: float | No
 def check_duration(seconds: float, max_seconds: float) -> None:
     """再生時間が上限を超えていれば InputValidationError。"""
     if seconds > max_seconds:
-        raise InputValidationError(
+        raise TooLongError(
             f"音源が長すぎます: {seconds:.1f} 秒（上限 {max_seconds:g} 秒）。{_TOO_LONG_HINT}"
         )
 
@@ -547,29 +560,95 @@ def check_segment(duration: float, start: float | None, end: float | None) -> tu
     return start_s, end_s
 
 
+# soundfile で区間を切り出す形式
+_SOUNDFILE_SEGMENT_EXTENSIONS = (".flac", ".ogg")
+SEGMENT_EXTENSIONS = (".wav", *_SOUNDFILE_SEGMENT_EXTENSIONS)
+
+
+def _import_soundfile_for_segment():
+    try:
+        return importlib.import_module("soundfile")
+    except (ImportError, OSError) as e:  # OSError: libsndfile が無い
+        raise MissingSoundFileError(
+            f"FLAC / OGG の区間指定（--start / --end）には soundfile が必要です（{e}）。"
+            "`pip install soundfile` で導入するか、WAVに変換してから指定してください"
+        ) from None
+
+
+def _trim_with_soundfile(
+    soundfile, path: str, out_path: Path, start: float | None, end: float | None, end_s: float
+) -> None:
+    """FLAC / OGG を順に読み、指定区間だけを 16bit PCM の WAV に書き出す。
+
+    開始位置より前は読み捨てる（曲全体はメモリに展開しない）。
+    """
+    with _open_sequential(soundfile, path) as src, wave.open(str(out_path), "wb") as dst:
+        rate, channels = src.samplerate, src.channels
+        dst.setnchannels(channels)
+        dst.setsampwidth(2)
+        dst.setframerate(rate)
+        first = int(round((start or 0.0) * rate))
+        last = int(round(end_s * rate))
+        frame = channels * 4  # float32
+        buffer = bytearray(65536 * frame)
+        view = memoryview(buffer)
+        pos = 0
+        while pos < last:
+            read = src.buffer_read_into(view[: min(last - pos, 65536) * frame], dtype="float32")
+            if read <= 0:
+                break
+            skip = max(first - pos, 0)
+            if skip < read:
+                samples = array("f")
+                samples.frombytes(buffer[skip * frame : read * frame])
+                out = array("h", (int(max(-1.0, min(1.0, v)) * 32767) if v == v else 0 for v in samples))
+                dst.writeframes(out.tobytes())
+            pos += read
+        if pos < last or pos <= first:  # ヘッダの長さより実際の音声が短い
+            check_segment(pos / rate, start, end)
+
+
 @contextlib.contextmanager
 def trimmed_wav(
-    path: str | os.PathLike[str], start: float | None = None, end: float | None = None
+    path: str | os.PathLike[str],
+    start: float | None = None,
+    end: float | None = None,
+    max_seconds: float | None = None,
 ) -> Iterator[Path]:
-    """検証済みWAVの指定区間を一時WAVに切り出す。ブロックを抜けたら一時ファイルを削除する。
+    """検証済みの音源（WAV / FLAC / OGG）の指定区間を一時WAVに切り出す。ブロックを抜けたら一時ファイルを削除する。
 
     元のファイルは変更しない。切り出した WAV の先頭が 0 秒になる。
+    max_seconds は FLAC / OGG にだけ使う。圧縮形式は展開すると大きくなるので、書き出す前に区間の長さを検査する。
     """
-    if Path(path).suffix.lower() != ".wav":
-        raise InputValidationError("区間の切り出し（--start / --end）はWAVファイルだけに対応しています")
-    start_s, end_s = check_segment(wav_duration_seconds(path), start, end)
+    suffix = Path(path).suffix.lower()
+    if suffix not in SEGMENT_EXTENSIONS:
+        raise InputValidationError("区間の切り出し（--start / --end）はWAV / FLAC / OGG ファイルだけに対応しています")
+    soundfile = None
+    if suffix in _SOUNDFILE_SEGMENT_EXTENSIONS:
+        soundfile = _import_soundfile_for_segment()
+        start_s, end_s = check_segment(audio_duration_seconds(path), start, end)
+        if max_seconds is not None:
+            check_duration(end_s - start_s, max_seconds)
+    else:
+        start_s, end_s = check_segment(wav_duration_seconds(path), start, end)
     tmp_dir = tempfile.mkdtemp(prefix="bass_tab_seg_")
     try:
         out_path = Path(tmp_dir) / "segment.wav"
-        float_info = _read_float_wav_info(path)
+        float_info = None if soundfile else _read_float_wav_info(path)
         try:
-            if float_info is not None:
+            if soundfile:
+                _trim_with_soundfile(soundfile, str(path), out_path, start, end, end_s)
+            elif float_info is not None:
                 _trim_float_wav(float_info, path, out_path, start_s, end_s)
             else:
                 _trim_pcm_wav(path, out_path, start_s, end_s)
         except (wave.Error, EOFError) as e:
             raise InputValidationError(_UNSUPPORTED_SEGMENT_MSG.format(detail=e)) from None
         except OSError as e:
+            raise InputValidationError(f"区間の切り出しに失敗しました: {e}") from None
+        except InputValidationError:  # ValueError の派生なので、下で包み直さない
+            raise
+        except (RuntimeError, ValueError) as e:  # soundfile の読み込み失敗
             raise InputValidationError(f"区間の切り出しに失敗しました: {e}") from None
         yield out_path
     finally:
