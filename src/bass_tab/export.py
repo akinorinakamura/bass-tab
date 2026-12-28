@@ -322,6 +322,7 @@ def to_text_tab(
     開始時刻の差が CHORD_TOLERANCE を超える音が同じ列になるときは後の音を次の列に置き、
     次の列も埋まっていれば「同じ列に収まらず省いた音」として末尾に出す。
     音のない拍の頭の列は、先頭の「-」が「.」になる（6/8 などの複合拍子は付点4分ごと）。
+    末尾の一覧は「小節 N（秒）: 音名」の形式。小節番号は TAB 本体と同じ基準で、1小節目より前は 1 とする。
     """
     _validate(bpm, beats_per_bar, beat_unit, max_width, grid)
     offset, beats = _clean_timing(offset, beat_times)
@@ -341,7 +342,8 @@ def to_text_tab(
 
     # 別のタイミングの音が和音に見えないよう列を直す。収まらない音は黙って消さず注記に回す
     resolved = _resolve_columns([a.note.start for _, a in placed], [s for s, _ in placed])
-    crowded: list[Note] = [a.note for (_, a), (_, omitted) in zip(placed, resolved) if omitted]
+    # 省いた音は（音, ずらし・トリム前の列）で持つ（末尾の一覧の小節番号に使う）
+    crowded: list[tuple[Note, int]] = [(a.note, c) for (_, a), (c, omitted) in zip(placed, resolved) if omitted]
     # 小節単位のずらし量は、省く音も含めて決める（note_bar_columns と同じ）
     natural_steps = [s for s, _ in placed]
     placed = [(column, a) for (_, a), (column, omitted) in zip(placed, resolved) if not omitted]
@@ -363,7 +365,7 @@ def to_text_tab(
     kept: list[tuple[int, Assignment]] = []
     for s, a in placed:
         if (a.string, s) in occupied:
-            crowded.append(a.note)
+            crowded.append((a.note, s - shift + removed_steps))
         else:
             occupied.add((a.string, s))
             kept.append((s, a))
@@ -437,7 +439,7 @@ def to_text_tab(
     if collapse_rests:
         empty_bars = set(range(n_bars))
         sounding = [(s, lengths[id(a)]) for s, a in placed]
-        for n in skipped + crowded:
+        for n in skipped + [n for n, _ in crowded]:
             first, length = quantize_note(n.start, n.duration, bpm, offset, beats, grid, beat_origin)
             sounding.append((first + shift - max(trim_bars, 0) * steps_per_bar, length))
         for first, length in sounding:
@@ -500,14 +502,20 @@ def to_text_tab(
             out.append(names[s].ljust(prefix - 1) + "|" + "".join(texts[s] for _, texts in group))
         out.append("")
 
+    def listed(note: Note, step: int) -> str:
+        # step はずらし・トリム前の列。TAB の1小節目より前になる音は「小節 1」にする
+        bar = max((step + shift - removed_steps) // steps_per_bar, 0) + 1
+        return f"#   小節 {bar}（{note.start:.2f}秒）: {midi_to_note_name(note.midi)}"
+
     if skipped:
         out.append("# 割当不可の音:")
         for n in sorted(skipped, key=lambda x: x.start):
-            out.append(f"#   {n.start:.2f}秒 MIDI {n.midi}")
+            step, _ = quantize_note(n.start, n.duration, bpm, offset, beats, grid, beat_origin)
+            out.append(listed(n, step))
     if crowded:
         out.append("# 同じ列に収まらず省いた音（--grid や --bpm を確認してください）:")
-        for n in sorted(crowded, key=lambda x: x.start):
-            out.append(f"#   {n.start:.2f}秒 MIDI {n.midi}")
+        for n, step in sorted(crowded, key=lambda x: x[0].start):
+            out.append(listed(n, step))
     return "\n".join(out).rstrip("\n") + "\n"
 
 

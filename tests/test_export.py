@@ -1,3 +1,5 @@
+import re
+
 import pytest
 
 from bass_tab.export import to_text_tab
@@ -81,9 +83,8 @@ def test_empty():
 
 def test_unassignable_note_in_annotation():
     out = to_text_tab([TabNote(0.0, 28, 0, 0)], unplayable=[Note(0.0, 0.1, 20)])
-    assert "割当不可" in out and "MIDI 20" in out
-    assert out.count("0") >= 1
-    assert all("MIDI" not in l for l in rows(out))
+    assert "# 割当不可の音:\n#   小節 1（0.00秒）: G#0\n" in out
+    assert all("G#0" not in l for l in rows(out))
 
 
 def test_invalid_args():
@@ -106,7 +107,7 @@ def test_pipeline_open_strings_land_on_correct_rows():
 def test_pipeline_passes_unplayable():
     res = assign_fingering([Note(0.0, 0.1, 20), Note(0.0, 0.1, 40)])
     out = to_text_tab(res.assignments, res.unplayable)
-    assert "MIDI 20" in out
+    assert "小節 1（0.00秒）: G#0" in out
 
 
 # --- オフセット・ビート列に沿った量子化 ---
@@ -185,7 +186,7 @@ def test_same_string_same_column_moves_to_next_column():
 
 def test_same_string_within_chord_tolerance_is_reported_as_omitted():
     out = to_text_tab([TabNote(0.0, 28, 0, 0), TabNote(0.01, 29, 0, 1)])
-    assert "同じ列に収まらず省いた音" in out and "0.01秒 MIDI 29" in out
+    assert "同じ列に収まらず省いた音" in out and "小節 1（0.01秒）: F1" in out
     assert "割当不可" not in out
     assert rows(out)[3].startswith("E|0---")
 
@@ -762,13 +763,13 @@ def test_note_that_does_not_fit_is_omitted_without_moving_others():
     assert _fret_cols(out, row=3) == [0]
     assert _fret_cols(out, row=2) == []
     assert _fret_cols(out, row=1) == [1]
-    assert "# 同じ列に収まらず省いた音（--grid や --bpm を確認してください）:\n#   0.06秒 MIDI 33\n" in out
+    assert "# 同じ列に収まらず省いた音（--grid や --bpm を確認してください）:\n#   小節 1（0.06秒）: A1\n" in out
 
 
 def test_third_note_in_same_column_is_omitted():
     out = to_text_tab(_sequential(0.0, 0.03, 0.06), bpm=120)
     assert _fret_cols(out, row=2) == [1]
-    assert "0.06秒 MIDI 38" in out
+    assert "小節 1（0.06秒）: D2" in out
 
 
 @pytest.mark.parametrize("show_duration", [False, True])
@@ -801,3 +802,69 @@ def test_column_shift_does_not_change_midi():
     notes = [Note(0.0, 0.1, 31), Note(0.06, 0.1, 35)]
     div, _, got = _read_smf(to_midi_bytes(notes, 120.0))
     assert [on for on, _, _ in got] == [0, round(0.06 * 2 * div)]
+
+
+# --- 末尾の一覧の小節番号（TAB 本体と同じ基準） ---
+
+
+def _listed_bars(text):
+    """末尾の一覧から (小節番号, 音名) を順に返す。"""
+    found = re.findall(r"^#   小節 (-?\d+)（[\d.]+秒）: (\S+)$", text, re.M)
+    return [(int(bar), name) for bar, name in found]
+
+
+@pytest.mark.parametrize(
+    "starts, kwargs",
+    [
+        # 検出ビートあり（間隔 0.6 秒で bpm=120 とずれている）
+        ([0.5, 5.4, 10.3], dict(offset=0.5, beat_times=[0.5 + 0.6 * i for i in range(40)])),
+        # beat_origin が 0 以外
+        ([1.0, 3.0, 7.0], dict(offset=1.0, beat_times=[0.5 * i for i in range(40)], beat_origin=2)),
+        # --trim
+        ([4.0, 6.0, 10.0], dict(trim_bars=2)),
+        # 最初の拍より前の音あり
+        ([0.5, 2.1, 6.1], dict(offset=2.0, beat_times=[2.0 + 0.5 * i for i in range(40)])),
+        # 最初の拍より前の音あり + --trim
+        ([3.5, 8.1, 12.1], dict(offset=4.0, trim_bars=1)),
+    ],
+)
+def test_listed_bar_numbers_match_tab_body(starts, kwargs):
+    # 各時刻に、置ける音（A弦）と割当不可の音を1つずつ置く
+    notes = [Assignment(Note(s, 0.1, 40), 3, k + 1) for k, s in enumerate(starts)]
+    unplayable = [Note(s, 0.1, 20) for s in starts]
+    out = to_text_tab(notes, unplayable, bpm=120, max_width=1000, collapse_rests=False, **kwargs)
+    expected = [_bar_of_fret(out, k + 1) for k in range(len(starts))]
+    assert None not in expected and len(set(expected)) > 1
+    assert _listed_bars(out) == [(bar, "G#0") for bar in expected]
+
+
+@pytest.mark.parametrize(
+    "kwargs",
+    [
+        dict(),
+        dict(offset=8.0),
+        dict(trim_bars=1),
+        dict(offset=4.0, beat_times=[4.0 + 0.5 * i for i in range(20)]),
+    ],
+)
+def test_omitted_note_bar_number_matches_tab_body(kwargs):
+    # 同じ弦で和音扱いの2音 → 後の音は省かれ、残した音と同じ小節になる
+    notes = [Assignment(Note(s, 0.1, 40 + k), 3, k + 1) for k, s in enumerate((4.0, 6.0, 6.01))]
+    out = to_text_tab(notes, bpm=120, max_width=1000, collapse_rests=False, **kwargs)
+    assert _listed_bars(out) == [(_bar_of_fret(out, 2), "F#2")]
+
+
+def test_omitted_by_column_collision_bar_number_with_trim():
+    out = to_text_tab(_sequential(4.0, 4.06, 4.125), bpm=120, trim_bars=2)
+    assert _listed_bars(out) == [(1, "A1")]
+
+
+@pytest.mark.parametrize("kwargs", [dict(offset=4.0), dict(trim_bars=2)])
+def test_unplayable_before_first_bar_is_bar_1(kwargs):
+    out = to_text_tab([TabNote(4.0, 28, 0, 1)], [Note(0.0, 0.1, 20)], bpm=120, **kwargs)
+    assert _listed_bars(out) == [(1, "G#0")]
+
+
+def test_no_list_without_dropped_notes():
+    out = to_text_tab([TabNote(0.0, 28, 0, 1)])
+    assert "割当不可" not in out and "省いた音" not in out and "小節 " not in out
