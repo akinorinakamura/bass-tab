@@ -1,48 +1,3 @@
-{"kind": "refill", "mode": "audit", "created": 0, "run": "https://github.com/akinorinakamura/bass-tab/actions/runs/49792358293", "ts": "2026-12-16T12:05:22Z"}
-{"kind": "refill", "mode": "propose", "created": 0, "run": "https://github.com/akinorinakamura/bass-tab/actions/runs/49867481589", "ts": "2026-12-16T18:06:52Z"}
-{"kind": "refill", "mode": "audit", "created": 0, "run": "https://github.com/akinorinakamura/bass-tab/actions/runs/49938388080", "ts": "2026-12-17T00:08:39Z"}
-{"kind": "auto_approve", "issue": 164, "run": "https://github.com/akinorinakamura/bass-tab/actions/runs/49947959520", "ts": "2026-12-17T01:09:09Z"}
-{"kind": "auto_approve", "issue": 167, "run": "https://github.com/akinorinakamura/bass-tab/actions/runs/49947959520", "ts": "2026-12-17T01:09:13Z"}
-{"kind": "auto_approve", "issue": 168, "run": "https://github.com/akinorinakamura/bass-tab/actions/runs/49947959520", "ts": "2026-12-17T01:09:17Z"}
-{"kind": "auto_approve", "issue": 169, "run": "https://github.com/akinorinakamura/bass-tab/actions/runs/49947959520", "ts": "2026-12-17T01:09:20Z"}
-{"kind": "auto_approve", "issue": 170, "run": "https://github.com/akinorinakamura/bass-tab/actions/runs/49947959520", "ts": "2026-12-17T01:09:24Z"}
-{"kind": "auto_approve", "issue": 171, "run": "https://github.com/akinorinakamura/bass-tab/actions/runs/49947959520", "ts": "2026-12-17T01:09:27Z"}
-{"kind": "auto_approve", "issue": 172, "run": "https://github.com/akinorinakamura/bass-tab/actions/runs/49947959520", "ts": "2026-12-17T01:09:31Z"}
-{"kind": "auto_approve", "issue": 173, "run": "https://github.com/akinorinakamura/bass-tab/actions/runs/49947959520", "ts": "2026-12-17T01:09:34Z"}
-{"kind": "auto_approve", "issue": 174, "run": "https://github.com/akinorinakamura/bass-tab/actions/runs/49947959520", "ts": "2026-12-17T01:09:37Z"}
-{"kind": "auto_approve", "issue": 175, "run": "https://github.com/akinorinakamura/bass-tab/actions/runs/49947959520", "ts": "2026-12-17T01:09:40Z"}
-{"kind": "auto_approve", "issue": 176, "run": "https://github.com/akinorinakamura/bass-tab/actions/runs/49947959520", "ts": "2026-12-17T01:09:43Z"}
-{"kind": "auto_approve", "issue": 177, "run": "https://github.com/akinorinakamura/bass-tab/actions/runs/49947959520", "ts": "2026-12-17T01:09:47Z"}
-{"kind": "auto_approve", "issue": 178, "run": "https://github.com/akinorinakamura/bass-tab/actions/runs/49947959520", "ts": "2026-12-17T01:09:51Z"}
-{"kind": "auto_approve", "issue": 179, "run": "https://github.com/akinorinakamura/bass-tab/actions/runs/49947959520", "ts": "2026-12-17T01:09:55Z"}
-{"kind": "auto_approve", "issue": 180, "run": "https://github.com/akinorinakamura/bass-tab/actions/runs/49947959520", "ts": "2026-12-17T01:09:59Z"}
-{"kind": "usage", "role": "developer", "cost": 0.12225830000000001, "tokens": 20576, "turns": 13, "ok": true, "limit_hit": false, "subtype": "success", "ref": "issue#164", "run": "https://github.com/akinorinakamura/bass-tab/actions/runs/49947959520", "ts": "2026-12-17T01:10:59Z"}
-{"kind": "usage", "role": "reviewer", "cost": 0.0665531, "tokens": 14462, "turns": 3, "ok": true, "limit_hit": false, "subtype": "success", "ref": "issue#164", "run": "https://github.com/akinorinakamura/bass-tab/actions/runs/49947959520", "ts": "2026-12-17T01:11:21Z"}
-{"kind": "merge", "pr": 181, "title": "[agent] #164 [指摘] BPM検出の戻り値の型変化に弱い", "run": "https://github.com/akinorinakamura/bass-tab/actions/runs/49947959520", "ts": "2026-12-17T01:11:36Z"}
-{"kind": "usage", "role": "developer", "cost": 0.2271949, "tokens": 38788, "turns": 13, "ok": true, "limit_hit": false, "subtype": "success", "ref": "issue#167", "run": "https://github.com/akinorinakamura/bass-tab/actions/runs/49947959520", "ts": "2026-12-17T01:12:40Z"}
-{"kind": "usage", "role": "reviewer", "cost": 0.07789599999999999, "tokens": 16034, "turns": 3, "ok": true, "limit_hit": false, "subtype": "success", "ref": "issue#167", "run": "https://github.com/akinorinakamura/bass-tab/actions/runs/49947959520", "ts": "2026-12-17T01:13:02Z"}
-{"kind": "merge", "pr": 182, "title": "[agent] #167 [提案] 前後と1オクターブずれた孤立音を補正", "run": "https://github.com/akinorinakamura/bass-tab/actions/runs/49947959520", "ts": "2026-12-17T01:13:17Z"}
-{"kind": "usage", "role": "developer", "cost": 0.3400497999999999, "tokens": 57904, "turns": 30, "ok": true, "limit_hit": false, "subtype": "success", "ref": "issue#168", "run": "https://github.com/akinorinakamura/bass-tab/actions/runs/49948659229", "ts": "2026-12-17T01:15:47Z"}
-{"kind": "usage", "role": "reviewer", "cost": 0.0824738, "tokens": 17810, "turns": 2, "ok": true, "limit_hit": false, "subtype": "success", "ref": "issue#168", "run": "https://github.com/akinorinakamura/bass-tab/actions/runs/49948659229", "ts": "2026-12-17T01:16:05Z"}
-{"kind": "merge", "pr": 183, "title": "[agent] #168 [提案] 処理時間の内訳を要約に表示", "run": "https://github.com/akinorinakamura/bass-tab/actions/runs/49948659229", "ts": "2026-12-17T01:16:19Z"}
-{"kind": "usage", "role": "developer", "cost": 0.2751218, "tokens": 46133, "turns": 29, "ok": true, "limit_hit": false, "subtype": "success", "ref": "issue#169", "run": "https://github.com/akinorinakamura/bass-tab/actions/runs/49948659229", "ts": "2026-12-17T01:17:27Z"}
-{"kind": "usage", "role": "reviewer", "cost": 0.1195495, "tokens": 23952, "turns": 4, "ok": true, "limit_hit": false, "subtype": "success", "ref": "issue#169", "run": "https://github.com/akinorinakamura/bass-tab/actions/runs/49948659229", "ts": "2026-12-17T01:17:54Z"}
-{"kind": "merge", "pr": 184, "title": "[agent] #169 [提案] FLAC・OGG形式の音源も入力できる", "run": "https://github.com/akinorinakamura/bass-tab/actions/runs/49948659229", "ts": "2026-12-17T01:18:08Z"}
-{"kind": "usage", "role": "developer", "cost": 0.14200279999999998, "tokens": 24219, "turns": 14, "ok": true, "limit_hit": false, "subtype": "success", "ref": "issue#170", "run": "https://github.com/akinorinakamura/bass-tab/actions/runs/49949404856", "ts": "2026-12-17T01:19:52Z"}
-{"kind": "usage", "role": "reviewer", "cost": 0.09627870000000001, "tokens": 18444, "turns": 3, "ok": true, "limit_hit": false, "subtype": "success", "ref": "issue#170", "run": "https://github.com/akinorinakamura/bass-tab/actions/runs/49949404856", "ts": "2026-12-17T01:20:23Z"}
-{"kind": "usage", "role": "developer", "cost": 0.1321853, "tokens": 23854, "turns": 11, "ok": true, "limit_hit": false, "subtype": "success", "ref": "issue#170", "run": "https://github.com/akinorinakamura/bass-tab/actions/runs/49949404856", "ts": "2026-12-17T01:20:57Z"}
-{"kind": "usage", "role": "reviewer", "cost": 0.09198819999999999, "tokens": 18447, "turns": 3, "ok": true, "limit_hit": false, "subtype": "success", "ref": "issue#170", "run": "https://github.com/akinorinakamura/bass-tab/actions/runs/49949404856", "ts": "2026-12-17T01:21:21Z"}
-{"kind": "merge", "pr": 185, "title": "[agent] #170 [指摘] MIDIで最初のビート前の音が時刻0に潰れる", "run": "https://github.com/akinorinakamura/bass-tab/actions/runs/49949404856", "ts": "2026-12-17T01:21:37Z"}
-{"kind": "usage", "role": "developer", "cost": 0.20409149999999998, "tokens": 33433, "turns": 19, "ok": true, "limit_hit": false, "subtype": "success", "ref": "issue#171", "run": "https://github.com/akinorinakamura/bass-tab/actions/runs/49949404856", "ts": "2026-12-17T01:22:40Z"}
-{"kind": "usage", "role": "reviewer", "cost": 0.1464744, "tokens": 27801, "turns": 10, "ok": true, "limit_hit": false, "subtype": "success", "ref": "issue#171", "run": "https://github.com/akinorinakamura/bass-tab/actions/runs/49949404856", "ts": "2026-12-17T01:23:17Z"}
-{"kind": "merge", "pr": 186, "title": "[agent] #171 [指摘] 移調の前に音域フィルタが掛かり音が失われる", "run": "https://github.com/akinorinakamura/bass-tab/actions/runs/49949404856", "ts": "2026-12-17T01:23:33Z"}
-{"kind": "usage", "role": "developer", "cost": 0.6221329, "tokens": 85662, "turns": 29, "ok": true, "limit_hit": false, "subtype": "success", "ref": "issue#172", "run": "https://github.com/akinorinakamura/bass-tab/actions/runs/49950222230", "ts": "2026-12-17T01:28:14Z"}
-{"kind": "usage", "role": "reviewer", "cost": 0.1305928, "tokens": 26986, "turns": 4, "ok": true, "limit_hit": false, "subtype": "success", "ref": "issue#172", "run": "https://github.com/akinorinakamura/bass-tab/actions/runs/49950222230", "ts": "2026-12-17T01:28:45Z"}
-{"kind": "merge", "pr": 187, "title": "[agent] #172 [指摘] cli._run が約350行で変更しづらい", "run": "https://github.com/akinorinakamura/bass-tab/actions/runs/49950222230", "ts": "2026-12-17T01:29:04Z"}
-{"kind": "usage", "role": "proposer", "cost": 0.0799343, "tokens": 16073, "turns": 2, "ok": true, "limit_hit": false, "subtype": "success", "ref": "propose", "run": "https://github.com/akinorinakamura/bass-tab/actions/runs/50002625226", "ts": "2026-12-17T07:39:50Z"}
-{"kind": "auto_approve", "issue": 188, "run": "https://github.com/akinorinakamura/bass-tab/actions/runs/50002625226", "ts": "2026-12-17T07:39:56Z"}
-{"kind": "auto_approve", "issue": 189, "run": "https://github.com/akinorinakamura/bass-tab/actions/runs/50002625226", "ts": "2026-12-17T07:40:01Z"}
-{"kind": "auto_approve", "issue": 190, "run": "https://github.com/akinorinakamura/bass-tab/actions/runs/50002625226", "ts": "2026-12-17T07:40:07Z"}
 {"kind": "usage", "role": "developer", "cost": 0.2199528, "tokens": 36444, "turns": 13, "ok": true, "limit_hit": false, "subtype": "success", "ref": "issue#173", "run": "https://github.com/akinorinakamura/bass-tab/actions/runs/50590155649", "ts": "2026-12-20T06:17:47Z"}
 {"kind": "usage", "role": "reviewer", "cost": 0.0703428, "tokens": 15453, "turns": 1, "ok": true, "limit_hit": false, "subtype": "success", "ref": "issue#173", "run": "https://github.com/akinorinakamura/bass-tab/actions/runs/50590155649", "ts": "2026-12-20T06:18:07Z"}
 {"kind": "merge", "pr": 191, "title": "[agent] #173 [提案] ノートCSVの不正行を行番号つきで報告", "run": "https://github.com/akinorinakamura/bass-tab/actions/runs/50590155649", "ts": "2026-12-20T06:18:21Z"}
@@ -404,3 +359,4 @@
 {"kind": "auto_approve", "issue": 325, "run": "https://github.com/akinorinakamura/bass-tab/actions/runs/52710475617", "ts": "2026-12-30T08:20:38Z"}
 {"kind": "auto_approve", "issue": 326, "run": "https://github.com/akinorinakamura/bass-tab/actions/runs/52710475617", "ts": "2026-12-30T08:20:42Z"}
 {"kind": "auto_approve", "issue": 327, "run": "https://github.com/akinorinakamura/bass-tab/actions/runs/52710475617", "ts": "2026-12-30T08:20:47Z"}
+{"kind": "usage", "role": "proposer", "cost": 0.39979060000000005, "tokens": 82574, "turns": 12, "ok": true, "limit_hit": false, "subtype": "success", "ref": "propose", "run": "https://github.com/akinorinakamura/bass-tab/actions/runs/52931253593", "ts": "2026-12-31T08:27:51Z"}
